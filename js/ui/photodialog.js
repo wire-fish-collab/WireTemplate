@@ -14,6 +14,7 @@ import { createRunner } from '../trace/runner.js';
 import { t } from '../i18n.js';
 import { esc, fmt, clamp, unionRects } from '../util.js';
 import { toast } from './toast.js';
+import { contentBox } from '../print/safe.js';
 import { autoPlaceAnnots } from '../annot/labels.js';
 
 const $ = (id) => document.getElementById(id);
@@ -269,7 +270,7 @@ export async function openPhotoDialog(source, opts = {}) {
 
   // 既定値: 出力幅 = 用紙の印刷可能幅 × 0.8（高さも収まるように）
   const pd = paperDims(doc.page);
-  const aw = pd.w - doc.page.margin * 2, ah = pd.h - doc.page.margin * 2;
+  const cb = contentBox(pd, doc.page), aw = cb.maxX - cb.minX, ah = cb.maxY - cb.minY;
   const w0 = Math.max(10, Math.floor(Math.min(aw * 0.8, ah * 0.8 * W / H)));
   $('phName').textContent = opts.name || source.name || '';
   $('phWidth').value = w0;

@@ -11,6 +11,7 @@ import { savePrefs } from '../io/project.js';
 import { t, applyI18n } from '../i18n.js';
 import { esc, fmt, clamp } from '../util.js';
 import { textState } from '../editor/tools/text.js';
+import { MIN_MARGIN } from '../print/safe.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -56,7 +57,8 @@ export function initPanel() {
   // ── 用紙 ──
   bindInput('inPaper', (v) => { doc.page.size = v; });
   bindInput('inOrient', (v) => { doc.page.orient = v; });
-  bindInput('inMargin', (v) => { const n = parseFloat(v); if (n >= 0 && n < 100) doc.page.margin = n; });
+  bindInput('inMargin', (v) => { const n = parseFloat(v); if (n >= 0 && n < 100) doc.page.margin = Math.max(MIN_MARGIN, n); });
+  $('inMargin').addEventListener('change', () => { $('inMargin').value = doc.page.margin; });   // 下限に丸めた値を表示に戻す
 
   // ── 注記・印刷の設定 ──
   // 注意: undo で state ごと入れ替わるので、設定は毎回 doc.settings を参照する

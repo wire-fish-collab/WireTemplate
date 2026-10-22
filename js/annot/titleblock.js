@@ -6,6 +6,7 @@
 
 import { estimateTextWidth } from '../util.js';
 import { paperDims } from '../model/doc.js';
+import { contentBox } from '../print/safe.js';
 
 export const TITLE_WRAP_W = 100;
 
@@ -47,7 +48,8 @@ export function titleLayout(doc) {
   const w = Math.max(...lines.map((l) => estimateTextWidth(l.text, l.size) * (l.weight > 500 ? 1.08 : 1)));
   const h = cur;
   const pd = paperDims(doc.page);
-  const x = T.x ?? doc.page.margin;
-  const y = T.y ?? (pd.h - doc.page.margin - h);
+  const cb = contentBox(pd, doc.page);
+  const x = T.x ?? cb.minX;
+  const y = T.y ?? (cb.maxY - h);
   return { x, y, w, h, lines, rect: { minX: x, minY: y, maxX: x + w, maxY: y + h } };
 }

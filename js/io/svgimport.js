@@ -17,6 +17,7 @@ import { parsePathD, shapeToD, parseLength, lengthToUnits } from './pathd.js';
 import { parseTransform, mul, apply, translate, scale, IDENT, scaleFactor } from '../geom/affine.js';
 import { makePath, DEFAULT_STROKE, DEFAULT_COLOR, pathBBox, translatePath, transformPath } from '../model/path.js';
 import { paperDims } from '../model/doc.js';
+import { contentBox } from '../print/safe.js';
 
 const SKIP = new Set(['defs', 'clipPath', 'mask', 'symbol', 'metadata', 'title', 'desc', 'style', 'script',
   'linearGradient', 'radialGradient', 'pattern', 'marker', 'image', 'text', 'filter', 'foreignObject',
@@ -232,7 +233,7 @@ export function layoutImported(paths, page, { fit = false } = {}) {
   const w = bb.maxX - bb.minX, h = bb.maxY - bb.minY;
   let s = 1;
   if (fit) {
-    const aw = pd.w - page.margin * 2, ah = pd.h - page.margin * 2;
+    const cb = contentBox(pd, page), aw = cb.maxX - cb.minX, ah = cb.maxY - cb.minY;
     if (w > 0 && h > 0) s = Math.min(1, aw / w, ah / h);
   }
   const cx = (bb.minX + bb.maxX) / 2, cy = (bb.minY + bb.maxY) / 2;

@@ -1,7 +1,8 @@
 // doc.js — ドキュメント（状態）と Undo/Redo 履歴
 //
 // 状態は1つの JSON 化可能なオブジェクト doc.state にまとめる:
-//   page     用紙設定 { size, orient, margin }
+//   page     用紙設定 { size, orient, margin }。margin は下限 MIN_MARGIN。実際に内容を置ける範囲は
+//            印刷の安全域とのmax（print/safe.js の contentBox）
 //   underlay 下絵の写真 null | { dataUrl, x, y, w, h(mm), opacity, visible, locked }。
 //            画面にだけ出し、印刷・SVG書き出しには含めない
 //   paths    パス一覧（path.js 参照）  texts  自由テキスト一覧
@@ -16,6 +17,7 @@
 // 自動保存などは subscribe(fn) で 'commit' を受けて行う（project.js）。
 
 import { nextLabel } from '../annot/labels.js';
+import { MIN_MARGIN, DEFAULT_MARGIN } from '../print/safe.js';
 
 export const PAPERS = {
   A4: [210, 297], A3: [297, 420], B4: [257, 364], B5: [182, 257], Letter: [215.9, 279.4],
@@ -30,7 +32,7 @@ export function paperDims(page) {
 export function defaultState() {
   return {
     kind: 'wiretemplate', version: 1,
-    page: { size: 'A4', orient: 'portrait', margin: 10 },
+    page: { size: 'A4', orient: 'portrait', margin: DEFAULT_MARGIN },
     paths: [],
     texts: [],
     title: { title: '', author: '', url: '', desc: '', x: null, y: null },
@@ -64,6 +66,8 @@ export function normalizeState(o) {
   s.page = { ...d.page, ...(o.page || {}) };
   if (!PAPERS[s.page.size]) s.page.size = 'A4';
   if (s.page.orient !== 'landscape') s.page.orient = 'portrait';
+  // 余白は印刷の安全域より小さくしない（古いファイルの 10mm などは引き上げる）
+  s.page.margin = Math.max(MIN_MARGIN, +s.page.margin || DEFAULT_MARGIN);
   s.title = { ...d.title, ...(o.title || {}) };
   s.settings = { ...d.settings, ...(o.settings || {}) };
   s.summary = { ...d.summary, ...(o.summary || {}) };

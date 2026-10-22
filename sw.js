@@ -8,7 +8,7 @@
 //   一覧は tools/build-sw-list.py がファイルツリーから作り直す（BEGIN/END の間だけ書き換わる）。
 // ・install の取得は HTTP キャッシュを通さない（cache: 'reload'）ので、Pages の max-age で古いファイルを拾わない。
 
-const CACHE = 'wt-v1';
+const CACHE = 'wt-v2';
 
 // BEGIN PRECACHE
 const PRECACHE = [
@@ -28,13 +28,16 @@ const PRECACHE = [
   'js/editor/editor.js',
   'js/editor/ops.js',
   'js/editor/overlay.js',
+  'js/editor/tools/anchors.js',
   'js/editor/tools/direct.js',
+  'js/editor/tools/fillet.js',
   'js/editor/tools/pen.js',
   'js/editor/tools/select.js',
   'js/editor/tools/text.js',
   'js/editor/view.js',
   'js/geom/affine.js',
   'js/geom/bezier.js',
+  'js/geom/fillet.js',
   'js/geom/fit.js',
   'js/geom/gauge.js',
   'js/geom/pack.js',
@@ -49,6 +52,7 @@ const PRECACHE = [
   'js/model/doc.js',
   'js/model/path.js',
   'js/print/print.js',
+  'js/print/safe.js',
   'js/pwa.js',
   'js/render/render.js',
   'js/trace/centerline.js',

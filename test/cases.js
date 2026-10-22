@@ -21,7 +21,16 @@ import { fitCurve } from '../js/geom/fit.js';
 import { traceContours } from '../js/trace/contour.js';
 import { thinZS, skeletonPolylines } from '../js/trace/centerline.js';
 import { pathsFromBinary, traceImage } from '../js/trace/pipeline.js';
-import { normalizeUnderlay } from '../js/model/doc.js';
+import { normalizeUnderlay, normalizeState } from '../js/model/doc.js';
+import { cubicPoint as cpt } from '../js/geom/bezier.js';
+import { planFillet, applyFillet, cornerSegs, isStraightSeg, arcToBeziers } from '../js/geom/fillet.js';
+import { polylinePath, nearestOnPath } from '../js/model/path.js';
+import {
+  safeArea, pageMargins, contentBox, designArea, correctionFactor, clampMeasured, planSinglePage,
+  SAFE, MIN_MARGIN, DEFAULT_MARGIN,
+} from '../js/print/safe.js';
+import { planPages, TILE, correctionPercent } from '../js/print/print.js';
+import { contentBounds } from '../js/render/render.js';
 
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
 
@@ -276,7 +285,7 @@ export async function runAll(report, loadFixture) {
     buildDemo(d);
     let r = buildPrintPages(d);
     check('デモは用紙に収まり 1 ページ', r.pages.length === 1 && !r.tiled, `pages=${r.pages.length}`);
-    check('ページSVGが用紙サイズ(mm)', /width="210mm"/.test(r.pages[0]) && /height="297mm"/.test(r.pages[0]));
+    check('ページSVGが安全域サイズ(A4: 180x257mm)', /width="180mm"/.test(r.pages[0]) && /height="257mm"/.test(r.pages[0]));
     check('100mm キャリブレーションバーを含む', /data-calib/.test(r.pages[0]));
     const big = circlePath(105, 148, 300);
     d.addPath(big);
@@ -285,7 +294,7 @@ export async function runAll(report, loadFixture) {
     check('分割ページに row-col のページ番号', /1-1/.test(r.pages[0]) && new RegExp(`${r.ny}-${r.nx}`).test(r.pages[r.pages.length - 1]));
     d.page.size = 'A3';
     const r3 = buildPrintPages(d);
-    check('A3 のほうがページ数が少ない/同じ', r3.pages.length <= r.pages.length && /width="297mm"/.test(r3.pages[0]));
+    check('A3 のほうがページ数が少ない/同じ', r3.pages.length <= r.pages.length && /width="267mm"/.test(r3.pages[0]));
     const svg = buildSvg(d);
     check('SVG書き出し: mm 単位ヘッダ', /<svg[^>]+width="[\d.]+mm"[^>]+height="[\d.]+mm"[^>]+viewBox=/.test(svg));
     const d2 = new Doc();
@@ -297,6 +306,185 @@ export async function runAll(report, loadFixture) {
       const rr = importSvg(svg2);
       return rr.paths.length >= d2.paths.length + 1; // +1 は用紙の枠（引出線も線として読まれる）
     })(), '');
+  });
+
+
+  // ── 角の丸め（フィレット） ──
+  const distToPt = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const arcPoints = (arc, n = 12) => {
+    const pts = [];
+    for (const sg of arc) for (let i = 0; i <= n; i++) pts.push(cpt(sg[0], sg[1], sg[2], sg[3], i / n));
+    return pts;
+  };
+  await safe('fillet: 直線2本の直角（r=10）', () => {
+    const p = polylinePath([[0, 0], [100, 0], [100, 100]]);
+    const L0 = pathLength(p);
+    const cs = cornerSegs(p, 1);
+    const pl = planFillet(cs.inSeg, cs.outSeg, 10);
+    check('計画が成功し半径10', pl.ok && close(pl.r, 10, 1e-9) && !pl.clamped);
+    check('接点が角から 10mm（r/tan45°）', close(distToPt(pl.pIn, [100, 0]), 10, 0.01) && close(distToPt(pl.pOut, [100, 0]), 10, 0.01),
+      `${distToPt(pl.pIn, [100, 0])} ${distToPt(pl.pOut, [100, 0])}`);
+    check('中心は (90,10)', distToPt(pl.center, [90, 10]) < 0.01, JSON.stringify(pl.center));
+    check('円弧上の点は中心から 10±0.02', arcPoints(pl.arc).every((q) => Math.abs(distToPt(q, pl.center) - 10) < 0.02));
+    check('90°の円弧は1本のベジェ', pl.arc.length === 1);
+    applyFillet(p, 1, pl);
+    check('アンカー数は 3 → 4', p.anchors.length === 4);
+    check('長さが 20 - 5π ≈ 4.292 だけ短くなる', close(L0 - pathLength(p), 20 - Math.PI * 5, 0.05), (L0 - pathLength(p)).toFixed(4));
+    check('隣の直線はそのまま直線（ハンドルなし）で端点が保たれる', p.anchors[0].out === null && p.anchors[3].in === null
+      && distToPt(p.anchors[0].p, [0, 0]) === 0 && distToPt(p.anchors[3].p, [100, 100]) === 0);
+  });
+  await safe('fillet: 60°の角', () => {
+    const p = polylinePath([[0, 0], [100, 0], [50, 50 * Math.sqrt(3)]]);
+    const cs = cornerSegs(p, 1);
+    const pl = planFillet(cs.inSeg, cs.outSeg, 10);
+    const dTan = 10 / Math.tan(Math.PI / 6);
+    check('接点距離 = r/tan(30°) ≈ 17.32', pl.ok && close(distToPt(pl.pIn, [100, 0]), dTan, 0.01) && close(distToPt(pl.pOut, [100, 0]), dTan, 0.01));
+    check('中心は角から r/sin(30°) = 20', close(distToPt(pl.center, [100, 0]), 20, 0.01));
+    check('円弧は 120° で 2 本のベジェ', pl.arc.length === 2 && close(Math.abs(pl.sweep) * 180 / Math.PI, 120, 0.01));
+    check('円弧上の点は中心から 10±0.02', arcPoints(pl.arc).every((q) => Math.abs(distToPt(q, pl.center) - 10) < 0.02));
+    const L0 = pathLength(p);
+    applyFillet(p, 1, pl);
+    // 失う長さ = 2·d − r·(π − α) （α=60°）
+    check('長さの変化が理論値と一致', close(L0 - pathLength(p), 2 * dTan - 10 * (Math.PI - Math.PI / 3), 0.05), (L0 - pathLength(p)).toFixed(4));
+  });
+  await safe('fillet: 直線と1/4円の角（曲線）', () => {
+    const k = 0.5522847498307936 * 50;
+    const p = makePath({ anchors: [
+      { p: [0, 0], in: null, out: null },
+      { p: [100, 0], in: null, out: [100, k] },
+      { p: [50, 50], in: [50 + k, 50], out: null },
+    ] });
+    const cs = cornerSegs(p, 1);
+    const pl = planFillet(cs.inSeg, cs.outSeg, 10);
+    check('計画が成功', pl.ok, pl.reason);
+    const nIn = nearestOnCubic(...cs.inSeg, pl.pIn), nOut = nearestOnCubic(...cs.outSeg, pl.pOut);
+    check('接点が両方の元セグメント上にある', nIn.d < 1e-6 && nOut.d < 1e-6, `${nIn.d} ${nOut.d}`);
+    check('中心から両接点まで r=10', close(distToPt(pl.center, pl.pIn), 10, 0.01) && close(distToPt(pl.center, pl.pOut), 10, 0.01));
+    check('円弧上の点は中心から 10±0.02', arcPoints(pl.arc).every((q) => Math.abs(distToPt(q, pl.center) - 10) < 0.02));
+    check('中心は y=10（直線から10）で、1/4円の中心(50,0)から R-r=40（ベジェ円の近似誤差内）',
+      close(pl.center[1], 10, 0.01) && close(distToPt(pl.center, [50, 0]), 40, 0.05), JSON.stringify(pl.center));
+    check('接点で直線に垂直・円弧に垂直（接線方向が円の接線）', close(pl.pIn[0], pl.center[0], 0.01) && close(pl.pIn[1], 0, 0.01));
+    const L0 = pathLength(p);
+    applyFillet(p, 1, pl);
+    check('丸めたあと長さが短くなる', pathLength(p) < L0 && pathLength(p) > L0 - 10);
+    // 残した曲線部分は元の曲線と同じ形（接点より先の点が新パス上にある）
+    const keep = cpt(...cs.outSeg, (pl.tOut + 1) / 2);
+    const np = nearestOnPath(p, keep);
+    check('接点より先の曲線は元の形のまま', np.d < 1e-4, np.d);
+    // 隣のアンカーの外側ハンドル（切らない側）は変わらない: 閉じた4点で確認
+    const q = makePath({ closed: true, anchors: [
+      { p: [0, 0], in: [-6, 4], out: null }, { p: [100, 0], in: null, out: null },
+      { p: [100, 100], in: null, out: [95, 110] }, { p: [0, 100], in: null, out: null },
+    ] });
+    const cq = cornerSegs(q, 1);
+    applyFillet(q, 1, planFillet(cq.inSeg, cq.outSeg, 10));
+    check('隣のアンカーの外側ハンドルが保たれる', q.anchors[0].in[0] === -6 && q.anchors[0].in[1] === 4);
+  });
+  await safe('fillet: 半径が大きすぎるときは最大値に丸める', () => {
+    const p = polylinePath([[0, 0], [100, 0], [100, 100]]);
+    const cs = cornerSegs(p, 1);
+    const pl = planFillet(cs.inSeg, cs.outSeg, 500);
+    check('clamped で最大半径(=100)に', pl.ok && pl.clamped && close(pl.r, 100, 0.01) && close(pl.rMax, 100, 1e-6), `${pl.r} ${pl.rMax}`);
+    check('要求値は保持', pl.req === 500);
+    applyFillet(p, 1, pl);
+    check('接点が隣のアンカーに一致し、新しいアンカーは作らない（角が消えて隣どうしを円弧でつなぐ）', p.anchors.length === 2 && distToPt(p.anchors[0].p, [0, 0]) === 0, `n=${p.anchors.length}`);
+    check('そのときの長さは半径100の1/4円 (=50π≈157.08)', close(pathLength(p), 50 * Math.PI, 0.1), pathLength(p));
+    const pl2 = planFillet([[0, 0], [0, 0], [100, 0], [100, 0]], [[100, 0], [100, 0], [100, 100], [100, 100]], 50);
+    check('適用前の小さい半径は clamped にならない', pl2.ok && !pl2.clamped);
+  });
+  await safe('fillet: 丸められない角', () => {
+    const flat = polylinePath([[0, 0], [100, 0], [200, 0.5]]);
+    const cs = cornerSegs(flat, 1);
+    const pl = planFillet(cs.inSeg, cs.outSeg, 5);
+    check('ほぼ一直線(>179°)は straight で失敗', !pl.ok && pl.reason === 'straight', JSON.stringify(pl.reason));
+    const p = polylinePath([[0, 0], [10, 0], [10, 10]]);
+    check('開いたパスの端点は角ではない', cornerSegs(p, 0) === null && cornerSegs(p, 2) === null && cornerSegs(p, 1) !== null);
+    const tri = polylinePath([[0, 0], [10, 0], [5, 8]], true);
+    check('閉じたパスは全アンカーが角', [0, 1, 2].every((i) => cornerSegs(tri, i)));
+    check('半径 0 以下は失敗', !planFillet(cs.inSeg, cs.outSeg, 0).ok);
+    const cusp = planFillet([[0, 0], [0, 0], [50, 0], [50, 0]], [[50, 0], [50, 0], [0, 0.1], [0, 0.1]], 3);
+    check('尖点(<1°)は失敗', !cusp.ok);
+  });
+  await safe('fillet: 閉じたパス・円弧の分割', () => {
+    const sq2 = polylinePath([[0, 0], [100, 0], [100, 100], [0, 100]], true);
+    const c0 = cornerSegs(sq2, 0);
+    applyFillet(sq2, 0, planFillet(c0.inSeg, c0.outSeg, 20));
+    check('閉じた四角の 0 番の角を丸めると長さが 40 - 10π ≈ 8.584 短くなる', close(400 - pathLength(sq2), 40 - 10 * Math.PI, 0.05), (400 - pathLength(sq2)).toFixed(4));
+    check('閉じたままで 4 → 5 アンカー', sq2.closed && sq2.anchors.length === 5);
+    const a = arcToBeziers([0, 0], 10, [10, 0], [0, 10]);
+    check('arcToBeziers: 90° は1本、k=0.5523·r', a.segs.length === 1 && close(distToPt(a.segs[0][1], a.segs[0][0]), 0.5522847 * 10, 1e-4));
+    const b = arcToBeziers([0, 0], 10, [10, 0], [-10, 0.0001]);
+    check('arcToBeziers: ほぼ180°は2本に分割', b.segs.length === 2);
+    check('isStraightSeg', isStraightSeg([[0, 0], [0, 0], [10, 0], [10, 0]]) && !isStraightSeg([[0, 0], [0, 5], [10, 5], [10, 0]]));
+  });
+
+  // ── 印刷の安全域・印刷補正 ──
+  await safe('印刷: 安全域と実効余白', () => {
+    const A4 = { w: 210, h: 297 };
+    const sa = safeArea(A4);
+    check('A4縦の安全域 = 180x257mm (x=15,y=20)', sa.w === 180 && sa.h === 257 && sa.x === 15 && sa.y === 20, JSON.stringify(sa));
+    const sl = safeArea({ w: 297, h: 210 });
+    check('A4横の安全域 = 267x170mm', sl.w === 267 && sl.h === 170);
+    check('安全余白の定数 (左右15・上下20)', SAFE.left === 15 && SAFE.right === 15 && SAFE.top === 20 && SAFE.bottom === 20);
+    const m10 = pageMargins({ margin: 10 });
+    check('余白10 → 実効余白は安全余白 (15/20)', m10.left === 15 && m10.right === 15 && m10.top === 20 && m10.bottom === 20);
+    const m30 = pageMargins({ margin: 30 });
+    check('余白30 → 全辺30', m30.left === 30 && m30.top === 30 && m30.bottom === 30);
+    const cb = contentBox(A4, { margin: 10 });
+    check('contentBox は安全域と一致', cb.minX === 15 && cb.minY === 20 && cb.maxX === 195 && cb.maxY === 277);
+    check('既定の余白は下限以上で、旧データ(10)は引き上げられる', DEFAULT_MARGIN >= MIN_MARGIN && defaultState().page.margin === DEFAULT_MARGIN
+      && normalizeState({ page: { margin: 10 } }).page.margin === MIN_MARGIN);
+  });
+  await safe('印刷: 補正倍率とページ計画', () => {
+    const A4 = { w: 210, h: 297 };
+    check('補正倍率: 実測100 → 1, 87 → 100/87', correctionFactor(100) === 1 && close(correctionFactor(87), 100 / 87, 1e-12));
+    check('実測値は 80〜120 に丸める', clampMeasured(50) === 80 && clampMeasured(150) === 120 && clampMeasured('abc') === 100 && clampMeasured(95.5) === 95.5);
+    check('補正率の表示 87 → +14.9%', correctionPercent(87) === '+14.9%' && correctionPercent(100) === '+0.0%');
+    const da = designArea(A4, correctionFactor(87));
+    check('補正87: 設計上の1ページ範囲 = 180×0.87 × 257×0.87', close(da.w, 180 * 0.87, 1e-9) && close(da.h, 257 * 0.87, 1e-9), JSON.stringify(da));
+    const inside = { minX: 20, minY: 30, maxX: 190, maxY: 270 };
+    let pl = planSinglePage(inside, A4, 1);
+    check('安全域に収まる内容は1ページ・本来の位置(viewBox=安全域)', pl.fits && pl.viewBox.x === 15 && pl.viewBox.y === 20 && pl.viewBox.w === 180 && pl.viewBox.h === 257);
+    check('安全域より大きい内容は分割', !planSinglePage({ minX: 5, minY: 5, maxX: 205, maxY: 100 }, A4, 1).fits);
+    pl = planSinglePage(inside, A4, correctionFactor(87));
+    check('補正87では同じ内容(170x240)が1ページに収まらない', !pl.fits);
+    pl = planSinglePage({ minX: 30, minY: 40, maxX: 170, maxY: 230 }, A4, correctionFactor(87));
+    check('補正87でも 140x190 は1ページに収まり、viewBox が内容を含む', pl.fits && pl.viewBox.x <= 30 && pl.viewBox.x + pl.viewBox.w >= 170 && pl.viewBox.y + pl.viewBox.h >= 230,
+      JSON.stringify(pl.viewBox));
+    const big = { minX: 0, minY: 0, maxX: 600, maxY: 400 };
+    const p1 = planPages(big, A4, 1), p87 = planPages(big, A4, correctionFactor(87));
+    check('補正なしの分割タイルは安全域-枠 (170 x 229mm)', p1.tiled && close(p1.tw, 180 - TILE.pad * 2, 1e-9) && close(p1.th, 257 - TILE.pad * 2 - TILE.footer, 1e-9));
+    check('補正87の分割タイルは 安全域×0.87 から枠を引いた大きさ', close(p87.tw, 180 * 0.87 - TILE.pad * 2, 1e-9) && close(p87.th, 257 * 0.87 - TILE.pad * 2 - TILE.footer, 1e-9));
+    check('補正するとページ数が増える', p87.tiles.length > p1.tiles.length, `${p1.tiles.length} -> ${p87.tiles.length}`);
+    check('タイルは内容全体を覆う', (() => {
+      for (const pp of [p1, p87]) {
+        const xs = pp.tiles.map((t) => t.x), ys = pp.tiles.map((t) => t.y);
+        if (Math.min(...xs) > big.minX || Math.min(...ys) > big.minY) return false;
+        if (Math.max(...xs) + pp.tw < big.maxX || Math.max(...ys) + pp.th < big.maxY) return false;
+      }
+      return true;
+    })());
+  });
+  await safe('印刷: デモは新しい安全域レイアウトで1ページ', () => {
+    const d = new Doc();
+    buildDemo(d);
+    const cb = contentBounds(d);
+    const sa = safeArea(paperDims(d.page));
+    check('デモの内容は安全域の内側', cb.minX >= sa.x && cb.minY >= sa.y && cb.maxX <= sa.x + sa.w && cb.maxY <= sa.y + sa.h, JSON.stringify(cb));
+    const r = buildPrintPages(d);
+    check('1ページ・viewBox が安全域 (15 20 180 257)', r.pages.length === 1 && !r.tiled && /viewBox="15 20 180 257"/.test(r.pages[0]), r.pages[0].slice(0, 220));
+    // 確認バーが安全域の内側で、本物の 100mm（transform は x,y のみで拡大なし）
+    const m = /data-calib="1" transform="translate\(([\d.\-]+) ([\d.\-]+)\)"/.exec(r.pages[0]);
+    const bx = +m[1], by = +m[2];
+    check('確認バーは安全域の内側', bx >= 15 && bx + 100 <= 195 && by >= 20 && by + 7 <= 277, `${bx},${by}`);
+    const rc = buildPrintPages(d, { measured: 87 });
+    check('補正87: 出力サイズは安全域のまま、viewBox は 0.87 倍に縮む',
+      /width="180mm" height="257mm"/.test(rc.pages[0]) && close(rc.factor, 100 / 87, 1e-12));
+    if (!rc.tiled) check('補正87で1ページなら viewBox 幅 = 156.6', /viewBox="[\d.\-]+ [\d.\-]+ 156\.6 223\.59"/.test(rc.pages[0]), rc.pages[0].slice(0, 220));
+    else check('補正87で分割になっても全ページが viewBox 0 0 156.6 223.59', rc.pages.every((pg) => /viewBox="0 0 156\.6 223\.59"/.test(pg)), rc.pages[0].slice(0, 220));
+    // 余白を大きくしても安全域は変わらない
+    d.page.margin = 30;
+    check('余白30なら実効余白も30', contentBox(paperDims(d.page), d.page).minX === 30);
   });
 
   // ── 写真 → パス（Phase 2）: 曲線当てはめ・輪郭・細線化 ──

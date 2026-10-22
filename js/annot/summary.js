@@ -7,6 +7,7 @@ import { t } from '../i18n.js';
 import { estimateTextWidth, fmt } from '../util.js';
 import { summaryData } from './labels.js';
 import { paperDims } from '../model/doc.js';
+import { contentBox } from '../print/safe.js';
 
 export function summaryLayout(doc) {
   if (!doc.settings.showSummary || !doc.paths.length) return null;
@@ -40,7 +41,8 @@ export function summaryLayout(doc) {
   const w = Math.max(40, ...widths) + pad;
   const h = cy + pad * 0.6;
   const pd = paperDims(doc.page);
-  const x = doc.summary.x ?? (pd.w - doc.page.margin - w);
-  const y = doc.summary.y ?? doc.page.margin;
+  const cb = contentBox(pd, doc.page);
+  const x = doc.summary.x ?? (cb.maxX - w);
+  const y = doc.summary.y ?? cb.minY;
   return { x, y, w, h, items, rect: { minX: x, minY: y, maxX: x + w, maxY: y + h } };
 }

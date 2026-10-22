@@ -14,6 +14,8 @@ import { selectTool } from './editor/tools/select.js';
 import { directTool } from './editor/tools/direct.js';
 import { penTool } from './editor/tools/pen.js';
 import { textTool } from './editor/tools/text.js';
+import { addAnchorTool, delAnchorTool } from './editor/tools/anchors.js';
+import { filletTool } from './editor/tools/fillet.js';
 import { initChrome } from './ui/chrome.js';
 import { initPanel } from './ui/panel.js';
 import { initFiles } from './ui/files.js';
@@ -33,7 +35,10 @@ function boot() {
   const photoDemo = params.get('demo') === 'photo';
 
   editor.init(document.getElementById('canvas'));
-  editor.registerTools({ select: selectTool, direct: directTool, pen: penTool, text: textTool });
+  editor.registerTools({
+    select: selectTool, direct: directTool, pen: penTool, text: textTool,
+    addanchor: addAnchorTool, delanchor: delAnchorTool, fillet: filletTool,
+  });
   initOps();
   initChrome();
   initPanel();

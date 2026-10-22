@@ -13,6 +13,7 @@ import { alignDeltas, distributeDeltas, shelfPack } from '../geom/pack.js';
 import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
 import { unionRects } from '../util.js';
+import { contentBox } from '../print/safe.js';
 
 let nudgeTimer = null;
 
@@ -111,12 +112,12 @@ export function autoArrange() {
   const targets = sel.length ? sel : doc.paths.slice();
   if (!targets.length) return;
   const pd = paperDims(doc.page);
-  const m = doc.page.margin;
+  const cb = contentBox(pd, doc.page);
   const items = targets.map((p) => {
     const r = unionRects([pathBBox(p, true), p.anchors.length >= 2 ? annotLayout(p, doc).rect : null]);
     return { id: p.id, w: r.maxX - r.minX, h: r.maxY - r.minY, r };
   });
-  const { places, overflow } = shelfPack(items, { x: m, y: m, w: pd.w - m * 2, h: pd.h - m * 2 }, 8);
+  const { places, overflow } = shelfPack(items, { x: cb.minX, y: cb.minY, w: cb.maxX - cb.minX, h: cb.maxY - cb.minY }, 8);
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
   for (const pl of places) {
     const it = byId[pl.id];

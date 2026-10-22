@@ -47,10 +47,19 @@ node test/run.mjs
 | 選択 | V | クリック/タップで選択（Shift で追加）、空きでドラッグ＝矩形選択、ドラッグ＝移動、ハンドル＝拡大縮小（Shift＝縦横比維持、Alt＝中心基準）、上の丸＝回転（Shift＝15°刻み）。矢印キー＝0.5mm 移動（Shift で 5mm）。注記・タイトル・一覧表はドラッグでその位置だけ動く |
 | 点編集（ダイレクト選択） | A | アンカー/ハンドルのドラッグ。**線の上をダブルクリック（タップ）＝アンカー追加**（形は変わらない）、点をダブルクリック＝角⇔なめらか。Alt+ドラッグ（タッチは「ハンドル独立」ボタン）で左右ハンドルを独立に。Delete＝点を削除。「開閉」「角⇔なめらか」ボタン |
 | ペン | P | クリック＝角の点、押したままドラッグ＝なめらかな点（対称ハンドル）。最初の点をクリックで閉じる。Enter / Esc / ダブルクリック / 「描き終える」で開いたパスを確定。開いたパスの端点をクリックすると続きを描ける。Backspace で直前の点を取り消し、Shift で 45° 拘束 |
+| アンカー追加 | + | 線に近づけると最寄りの点に「+」（選択していないパスでも可）。**クリック/タップでその点にアンカーを挿入**（ド・カステリョ分割で形は変わらない）。押したままドラッグで、挿入した点をそのまま動かせる（挿入から離すまでが Undo 1回）。挿入した点は選択状態になるので、点編集（A）に切り替えてすぐ直せる |
+| アンカー削除 | - | ポインターを合わせた点が赤く強調され、クリック/タップで削除。開いたパスは2点、閉じたパスは3点より減らせない（トーストで知らせて何もしない）。隣のアンカーの外側のハンドルは残る |
+| 角の丸め | R | 角（両側にセグメントがある点）に合わせると、内側に接する円・丸めた円弧・接点2つをプレビュー。半径は上のバーの入力欄（mm、最後の値を記憶、既定 5）。**マウスはクリックで適用**、押したまま角から離れる方向へドラッグで半径を変えて、離すと適用（円の中心がポインターに付いてくる。曲げられる最大値で頭打ち）。**タッチは角をタップ → 半径を入力 →「適用」**（同じ角をもう一度タップしても適用）。Enter＝適用、Esc /「取り消し」＝中止。Undo は1回分。なめらかな点・端点・ほぼ一直線（>179°）の角は丸められない（トースト） |
 | 文字 | T | クリックで自由テキストを置き、右パネルで内容・大きさ(mm)・色を編集 |
 
 - 移動: マウスホイール＝ズーム、スペース+ドラッグ / 中ボタンドラッグ＝パン、タッチは2本指でピンチ＋パン
 - Ctrl/Cmd+Z＝元に戻す、Shift+Ctrl/Cmd+Z（または Ctrl+Y）＝やり直す、Ctrl/Cmd+A＝全選択、Ctrl/Cmd+D＝複製、F＝用紙全体を表示
+
+#### 角の丸めの仕組み
+
+- 直線どうしの角は閉じた式（角から接点までの距離 = r / tan(α/2)、α は内角）。曲線を含む角は、各セグメントを標本化して内側へ r だけオフセットした折れ線の交点を中心の初期値にし、「中心から両セグメントまでの最短距離がともに r」になるようニュートン法で詰めます。接点は中心からの最近点
+- 円弧は 90° 以下ずつの3次ベジェ（ハンドル長 k = 4/3·tan(θ/4)·r）。隣のセグメントの残りはド・カステリョ分割で形を保ちます（`js/geom/fillet.js`、DOM 非依存）
+- 半径が大きすぎて接点が隣のセグメントの外に出る場合は、その角で可能な最大半径に丸めて案内欄に表示します
 
 ### 注記（記号・長さ・太さ）
 
@@ -85,9 +94,12 @@ node test/run.mjs
 
 「印刷 / PDF」→ プレビュー → 「印刷する」。
 
-- 内容（パス+注記+タイトル）が用紙に収まれば**見たままの1ページ**、はみ出せば用紙サイズに**分割**（四隅のトンボ、のりしろ線、ページ番号「行-列」）
-- 全ページの隅に **100mm 確認バー**。**印刷ダイアログで倍率「100%（実際のサイズ）」、「用紙に合わせる」はオフ**にして、バーを定規で測ってください（iPhone などは自動で縮小されることがあります）
-- PDF にするには、送信先で「PDFとして保存」を選びます（日本語フォントの埋め込みはブラウザ任せ）
+- **印刷は用紙の「安全域」の中だけ**に出します（用紙から左右 15mm・上下 20mm 内側。`js/print/safe.js` の `SAFE`）。用紙いっぱいに出すと、プリンターの印字不可領域や iPhone(Safari) が自動で付けるヘッダー/フッター（URL・日付）のぶん、ブラウザが「用紙に合わせて」縮小してしまい、100mm のバーが 87mm などになるためです。`@page` の余白も同じ値にしてあります
+- 内容（パス+注記+タイトル）が安全域に収まれば、用紙上の本来の位置のまま**1ページ**。はみ出せば安全域のサイズに**分割**（四隅のトンボ、のりしろ線、ページ番号「行-列」）
+- 編集画面の余白の点線は、この安全域（と、ユーザーが指定した余白の大きいほう）。余白の入力は 15mm 以上、既定は 20mm。注記・タイトル・一覧表の既定位置・自動整列・SVG取り込みの「用紙に収める」も、この実効余白の内側に収めます
+- 全ページに **100mm 確認バー**（安全域の内側）。**印刷ダイアログで倍率「100%（実際のサイズ）」、「用紙に合わせる」はオフ**にして、バーを定規で測ってください
+- **印刷補正**: それでも端末ごとに縮む場合は、印刷した 100mm バーを定規で測り、印刷プレビューの「100mm バーの実測」(mm、80〜120) に入力します。出力の SVG を 100/実測 倍に拡大し（例: 87mm なら +14.9%）、1ページに載る範囲は安全域/倍率に縮むので、ページ割りも自動で計算し直します。値は**端末ごとに localStorage に記憶**し、プロジェクトには保存しません。プレビューの見出しに現在の補正（「補正 +14.9%」）を出します
+- PDF にするには、送信先で「PDFとして保存」を選びます（日本語フォントの埋め込みはブラウザ任せ）。PDF ではバーはそのまま 100mm（補正を入れると 100/実測 倍）で出ます
 
 ### 初回とヘルプ
 
@@ -141,6 +153,7 @@ js/util.js                  エスケープ・localStorage ラッパー・テキ
 js/demo.js                  サンプル型紙（魚）
 js/geom/   bezier.js（点・分割・弧長・tight bbox・最近点）  affine.js（行列・transform 解析）
            gauge.js（番手 / AWG）  pack.js（棚詰め・整列・等間隔）  fit.js（点列 → ベジェ当てはめ, Schneider 法）
+           fillet.js（角の丸め: 内接円・接点・円弧のベジェ化）
 js/trace/  threshold.js（二値化）  contour.js（輪郭ループ）  centerline.js（細線化・骨格）
            pipeline.js（写真 → パス）  worker.js / runner.js（Web Worker 実行・同期フォールバック）
 js/model/  path.js（アンカー構造・長さ・bbox・分割・変換）  doc.js（状態・用紙・Undo/Redo）
@@ -148,8 +161,9 @@ js/annot/  labels.js（記号・長さ・太さ・引出線）  titleblock.js  s
 js/render/ render.js        内容の SVG 文字列（画面・印刷・書出で共通）
 js/io/     pathd.js（path d・図形の解析）  svgimport.js  svgexport.js  project.js
 js/editor/ view.js（パン/ズーム/ポインター）  editor.js（選択・描画・当たり判定）  ops.js  overlay.js
-           tools/select.js direct.js pen.js text.js
-js/print/  print.js         印刷ページ（1枚 / 分割・トンボ・100mmバー）とプレビュー
+           tools/select.js direct.js pen.js text.js anchors.js（アンカー追加/削除）fillet.js（角の丸め）
+js/print/  print.js         印刷ページ（1枚 / 分割・トンボ・100mmバー）とプレビュー・印刷補正
+           safe.js          安全域 SAFE・実効余白・補正倍率・ページ計画（DOM 非依存）
 js/ui/     chrome.js panel.js importdialog.js photodialog.js files.js help.js icons.js toast.js
 test/      test.html  run.mjs  cases.js  xmlshim.mjs  fixtures/*.svg
 ```
@@ -159,7 +173,8 @@ test/      test.html  run.mjs  cases.js  xmlshim.mjs  fixtures/*.svg
 - テキストは回転できない（移動と拡大縮小のみ）。注記・タイトルブロックの文字サイズは拡大縮小の対象外
 - ダイレクト選択で「線をドラッグして形を変える」操作は未対応（線の上のドラッグはパス全体の移動）
 - 端の余長は全パス共通の値
-- 印刷の原寸精度はブラウザ・OS・プリンターの設定に依存（100mm バーで確認してください）
+- 印刷の原寸精度はブラウザ・OS・プリンターの設定に依存（100mm バーで確認し、必要なら「100mm バーの実測」で補正してください）
+- 角の丸めは、隣のセグメントが極端にうねる曲線だと最大半径の探索が不安定なことがあります（その場合は半径を小さくするか、点を足してから丸めてください）
 - 写真変換は作業画像が 800px のため、細かい模様は粗くなります。写真の種類によってはしきい値・反転・なめらかさの調整が必要です（中心線は線画向けで、太い面は骨格に細られます）
 - 下絵の画像は長辺 1600px の JPEG に縮小して保存します。元の画像データは保持しません
 - .ai / PDF の直接読み込みは今後のフェーズ
@@ -188,6 +203,8 @@ python3 serve.py        # → http://localhost:8933/   (other port: python3 serv
 
 An ES-module-capable static server is required (opening `index.html` via `file://` will not work).
 
+Keys: `V` select, `A` points, `P` pen, `+` add anchor, `-` delete anchor, `R` round corners, `T` text.
+
 Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the print preview of the sample), `/?demo=photo` (photo dialog with a generated test image; add `&mode=centerline`),
 `/test/test.html` (in-browser tests). `node test/run.mjs` runs the same tests in node.
 
@@ -196,6 +213,9 @@ Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the prin
 - **Select (V)**: click / shift-click / marquee, drag to move, handles to scale (Shift keeps ratio, Alt from center), round handle to rotate, arrow keys nudge (0.5 mm, Shift 5 mm), flip, duplicate, delete, align, distribute, auto arrange.
 - **Points (A)**: drag anchors/handles; double-click a line to insert an anchor (shape unchanged); double-click an anchor to toggle corner/smooth; Alt+drag (or the "Break handles" toggle on touch) to move handles independently; Delete removes an anchor; Open/Close and Corner/Smooth buttons.
 - **Pen (P)**: click = corner, drag = smooth anchor, click the first anchor to close, Enter / Esc / double-click / "Finish path" to end an open path, click the end of an open path to continue it.
+- **Add anchor (+)**: hover any path (selected or not) to see a "+" on the nearest point; click / tap inserts an anchor there by exact de Casteljau splitting (shape unchanged). Press-and-drag moves the new anchor immediately (insert + drag is one undo step). The new anchor is selected, so switch to Points (A) to keep editing.
+- **Delete anchor (-)**: the anchor under the pointer is highlighted; click / tap removes it. Open paths keep at least 2 anchors and closed paths at least 3 (a toast explains and nothing happens). The neighbours' outer handles are kept.
+- **Round corners (R)**: hover a corner (an anchor with a segment on both sides) to preview the inscribed circle, the resulting arc and the two tangent points. The radius (mm; remembered, default 5) is in the bar above the canvas. Mouse: click applies; press and drag away from the corner changes the radius (the circle's center follows the pointer, clamped to the maximum), release applies. Touch: tap a corner, enter the radius, press "Apply" (tapping the same corner again also applies). Enter applies, Esc / "Cancel" aborts; one undo step. Straight-straight corners use the closed form (tangent distance = r / tan(α/2)); curved neighbours use offset polylines + Newton refinement; the arc is split into ≤ 90° cubic Beziers (k = 4/3·tan(θ/4)). Too-large radii are clamped to the corner's maximum and the clamped value is shown. Smooth anchors, end points and nearly straight corners (> 179°) are refused.
 - **Text (T)**: click to place free text; edit it in the side panel.
 - Pan/zoom: wheel zoom, Space-drag or middle-drag pan, pinch and two-finger pan on touch. Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo.
 - **Labels**: length is the exact Bezier arc length (+ optional end allowance), gauge is the nearest of Japanese #, AWG or mm only. The summary table can be printed on the sheet.
@@ -205,7 +225,8 @@ Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the prin
   - Both end with Schneider's Bezier curve fitting (`js/geom/fit.js`): sharp corners stay corners and closed loops have no seam kink.
   - Controls: threshold, invert, smoothness, remove small pieces (mm), output width (mm, aspect kept; default 80 % of the printable width), wire diameter (default 1.2 mm). A warning appears above ~300 paths. "Create paths" adds them centered on the paper as one undoable step.
   - **Underlay**: "Keep the photo as an underlay" or "Use as underlay only" places the photo faintly behind the paths for tracing with the pen. It is shown on screen only (never printed or exported to SVG) and saved in the project JSON; the side panel has opacity, show/hide, width (mm), "Allow move / resize" (then drag it with the Select tool) and remove. Autosave leaves a large underlay (> ~3 MB) out and tells you once.
-- **Print**: one page if everything fits on the paper, otherwise tiles with crop marks, overlap lines and "row-col" page numbers. Every page has a 100 mm bar: print at **100% / Actual size** (turn off "Fit to page") and measure the bar with a ruler.
+- **Print**: pages cover only a **safe area** of the paper (15 mm from the left/right edges, 20 mm from the top/bottom; `SAFE` in `js/print/safe.js`) with a matching `@page` margin. Full-bleed pages get shrunk to fit by the printer's unprintable margins and by the header/footer iPhone Safari adds (a 100 mm bar came out as 87 mm). The editor's dashed margin rectangle is that safe area (effective margin = max(your margin, safe margin); the margin input has a 15 mm minimum, default 20 mm). One page, with the content at its true position on the paper, if everything fits in the safe area; otherwise tiles sized to the safe area with crop marks, overlap lines and "row-col" page numbers. Every page has a 100 mm bar inside the safe area: print at **100% / Actual size** (turn off "Fit to page") and measure it with a ruler.
+- **Print correction**: if a device still shrinks the print, enter the measured length of the printed bar in the preview ("Measured 100 mm bar", 80–120 mm). The output SVG is scaled by 100/measured (87 mm gives +14.9 %) and the pages are re-tiled so the enlarged pages still fit the safe area (design area per page = safe area / factor). It is stored per device in localStorage, not in the project, and the current correction is shown in the preview header.
 
 ## Known limitations
 

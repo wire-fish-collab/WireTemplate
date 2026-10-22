@@ -8,6 +8,7 @@
 import { t } from '../i18n.js';
 import { pathLength, pathBBox, flattenPath, DEFAULT_ANNOT } from '../model/path.js';
 import { paperDims } from '../model/doc.js';
+import { contentBox } from '../print/safe.js';
 import { nearestGauge, gaugeKey } from '../geom/gauge.js';
 import { estimateTextWidth, fmt } from '../util.js';
 import { pointSegDist } from '../geom/bezier.js';
@@ -76,8 +77,7 @@ export function annotLayout(path, doc) {
   let x = bb.maxX + path.annot.dx;
   let y = bb.minY + path.annot.dy; // ベースライン
   if (path.annot.dx === DEFAULT_ANNOT.dx && path.annot.dy === DEFAULT_ANNOT.dy && doc.page) {
-    const { w: pw, h: ph } = paperDims(doc.page);
-    const m = doc.page.margin || 0;
+    const cb = contentBox(paperDims(doc.page), doc.page);
     const g = DEFAULT_ANNOT.dx;
     const cands = [
       [x, y],                                  // 右上
@@ -88,8 +88,8 @@ export function annotLayout(path, doc) {
     ];
     const overflow = ([cx, cy]) => {
       const r = rectAt(cx, cy);
-      return Math.max(0, m - r.minX) + Math.max(0, r.maxX - (pw - m))
-        + Math.max(0, m - r.minY) + Math.max(0, r.maxY - (ph - m));
+      return Math.max(0, cb.minX - r.minX) + Math.max(0, r.maxX - cb.maxX)
+        + Math.max(0, cb.minY - r.minY) + Math.max(0, r.maxY - cb.maxY);
     };
     let best = cands[0], bestO = overflow(best);
     for (const c of cands) {
@@ -152,8 +152,7 @@ export function autoPlaceAnnots(doc, ids = null) {
   const all = doc.paths.filter((p) => p.anchors.length >= 2);
   const targets = all.filter((p) => !targetSet || targetSet.has(p.id));
   if (!targets.length) return;
-  const { w: pw, h: ph } = paperDims(doc.page);
-  const m = doc.page.margin || 0;
+  const cb = contentBox(paperDims(doc.page), doc.page);
   const size = doc.settings.annotSize;
   const g = DEFAULT_ANNOT.dx;
 
@@ -164,8 +163,8 @@ export function autoPlaceAnnots(doc, ids = null) {
 
   const overlap = (a, b) => Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX))
     * Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
-  const overflow = (r) => Math.max(0, m - r.minX) + Math.max(0, r.maxX - (pw - m))
-    + Math.max(0, m - r.minY) + Math.max(0, r.maxY - (ph - m));
+  const overflow = (r) => Math.max(0, cb.minX - r.minX) + Math.max(0, r.maxX - cb.maxX)
+    + Math.max(0, cb.minY - r.minY) + Math.max(0, r.maxY - cb.maxY);
 
   // 大きいパスから先に置く（小さいパスは隙間に入りやすい）
   const order = targets.map((p) => ({ p, bb: pathBBox(p) }))

@@ -86,10 +86,23 @@
       <button data-cmd="deleteAnchor" data-i18n="act.deleteAnchor"></button>
       <span class="ahint" data-i18n="hint.direct"></span>
     </div>
+    <div class="agroup" data-tools="addanchor">
+      <span class="ahint" data-i18n="hint.addanchor"></span>
+    </div>
+    <div class="agroup" data-tools="delanchor">
+      <span class="ahint" data-i18n="hint.delanchor"></span>
+    </div>
+    <div class="agroup" data-tools="fillet">
+      <label class="afield"><span data-i18n="fillet.radius"></span>
+        <input id="inFilletR" type="number" min="0.1" max="1000" step="0.5" inputmode="decimal" autocomplete="off"> mm</label>
+      <button data-cmd="filletApply" class="primary" data-i18n="fillet.apply"></button>
+      <button data-cmd="filletCancel" data-i18n="fillet.cancel"></button>
+      <span class="ahint" id="filletInfo"></span>
+    </div>
     <div class="agroup" data-tools="text">
       <span class="ahint" data-i18n="hint.text"></span>
     </div>
-    <div class="agroup" data-tools="select direct pen text">
+    <div class="agroup" data-tools="select direct pen addanchor delanchor fillet text">
       <button data-cmd="relabel" data-i18n="act.relabel" data-i18n-title="tip.relabel"></button>
       <button data-cmd="placeAnnots" data-i18n="act.placeAnnots" data-i18n-title="tip.placeAnnots"></button>
     </div>
@@ -101,6 +114,9 @@
       <button class="tool" data-tool="select" data-icon="select" data-i18n-title="tip.tool.select"><span class="tl" data-i18n="tool.select"></span></button>
       <button class="tool" data-tool="direct" data-icon="direct" data-i18n-title="tip.tool.direct"><span class="tl" data-i18n="tool.direct"></span></button>
       <button class="tool" data-tool="pen" data-icon="pen" data-i18n-title="tip.tool.pen"><span class="tl" data-i18n="tool.pen"></span></button>
+      <button class="tool" data-tool="addanchor" data-icon="addanchor" data-i18n-title="tip.tool.addanchor"><span class="tl" data-i18n="tool.addanchor"></span></button>
+      <button class="tool" data-tool="delanchor" data-icon="delanchor" data-i18n-title="tip.tool.delanchor"><span class="tl" data-i18n="tool.delanchor"></span></button>
+      <button class="tool" data-tool="fillet" data-icon="fillet" data-i18n-title="tip.tool.fillet"><span class="tl" data-i18n="tool.fillet"></span></button>
       <button class="tool" data-tool="text" data-icon="text" data-i18n-title="tip.tool.text"><span class="tl" data-i18n="tool.text"></span></button>
     </nav>
 
@@ -159,7 +175,8 @@
           <label class="row"><span data-i18n="page.size"></span><select id="inPaper"></select></label>
           <label class="row"><span data-i18n="page.orient"></span>
             <select id="inOrient"><option value="portrait" data-i18n="page.portrait"></option><option value="landscape" data-i18n="page.landscape"></option></select></label>
-          <label class="row"><span data-i18n="page.margin"></span><span class="inl"><input id="inMargin" type="number" step="1" min="0" max="50" inputmode="decimal"> mm</span></label>
+          <label class="row"><span data-i18n="page.margin"></span><span class="inl"><input id="inMargin" type="number" step="1" min="15" max="50" inputmode="decimal"> mm</span></label>
+          <p class="hint" data-i18n="page.marginHint"></p>
         </details>
 
         <details class="psec" open>
@@ -234,6 +251,9 @@
         <li data-i18n="help.tool.select"></li>
         <li data-i18n="help.tool.direct"></li>
         <li data-i18n="help.tool.pen"></li>
+        <li data-i18n="help.tool.addanchor"></li>
+        <li data-i18n="help.tool.delanchor"></li>
+        <li data-i18n="help.tool.fillet"></li>
         <li data-i18n="help.tool.text"></li>
         <li data-i18n="help.tool.pan"></li>
       </ul>
@@ -241,6 +261,7 @@
       <h3 data-i18n="help.keys.title"></h3>
       <table class="keytbl">
         <tr><td><kbd>V</kbd> <kbd>A</kbd> <kbd>P</kbd> <kbd>T</kbd></td><td data-i18n="help.key.tools"></td></tr>
+        <tr><td><kbd>+</kbd> <kbd>-</kbd> <kbd>R</kbd></td><td data-i18n="help.key.anchor"></td></tr>
         <tr><td><kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd></td><td data-i18n="help.key.undo"></td></tr>
         <tr><td><kbd>Shift</kbd>+<kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd></td><td data-i18n="help.key.redo"></td></tr>
         <tr><td><kbd>Ctrl/Cmd</kbd>+<kbd>A</kbd></td><td data-i18n="help.key.all"></td></tr>
@@ -336,6 +357,12 @@
     <div class="pb-text">
       <b data-i18n="print.title"></b> <span id="printInfo"></span>
       <div class="notice" data-i18n="print.notice"></div>
+      <div class="pb-corr">
+        <label><span data-i18n="print.corr.label"></span>
+          <input id="printMeasured" type="number" value="100" min="80" max="120" step="0.1" inputmode="decimal"> mm</label>
+        <b id="printCorr"></b>
+        <span class="notice" data-i18n="print.corr.hint"></span>
+      </div>
     </div>
     <div class="pb-actions">
       <button id="printGo" class="primary" data-i18n="print.go"></button>

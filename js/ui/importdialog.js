@@ -11,6 +11,7 @@ import { pathToD } from '../model/path.js';
 import { t } from '../i18n.js';
 import { esc, fmt } from '../util.js';
 import { toast } from './toast.js';
+import { contentBox } from '../print/safe.js';
 import { autoPlaceAnnots } from '../annot/labels.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +30,7 @@ function update() {
   const res = finalizeImport(current.parsed, { dpi: o.dpi, scalePct: o.scalePct });
   const bb = res.bbox, w = bb.maxX - bb.minX, h = bb.maxY - bb.minY;
   const pd = paperDims(doc.page);
-  const aw = pd.w - doc.page.margin * 2, ah = pd.h - doc.page.margin * 2;
+  const cb = contentBox(pd, doc.page), aw = cb.maxX - cb.minX, ah = cb.maxY - cb.minY;
   let s = 1;
   if (o.fit && w > 0 && h > 0) s = Math.min(1, aw / w, ah / h);
   const fitNote = o.fit && s < 1 ? ` → ${fmt(w * s, 1)} × ${fmt(h * s, 1)} mm (${fmt(s * 100, 0)}%)` : '';

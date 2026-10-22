@@ -77,12 +77,17 @@ input, select, textarea { font: inherit; color: inherit; }
 .agroup button.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .agroup button:disabled { opacity: .4; cursor: default; }
 .ahint { font-size: .78em; color: var(--muted); white-space: nowrap; }
+.agroup .afield { display: flex; align-items: center; gap: 4px; font-size: .82em; white-space: nowrap; }
+.agroup .afield input { width: 5.2em; padding: 5px 6px; border: 1px solid var(--line2); border-radius: var(--radius); min-height: 34px; }
+.agroup button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.agroup button.primary:hover { background: #1765cc; }
 
 /* ── メイン ── */
 #main { flex: 1; display: flex; min-height: 0; position: relative; }
 #toolbar {
   width: 58px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px;
+  overflow-y: auto; scrollbar-width: none;
 }
 #toolbar .tool {
   width: 50px; min-height: 50px; border: 1px solid transparent; background: none; border-radius: var(--radius);
@@ -103,6 +108,7 @@ input, select, textarea { font: inherit; color: inherit; }
 #canvas.panning { cursor: grabbing; }
 #canvas.tool-pen { cursor: crosshair; }
 #canvas.tool-text { cursor: text; }
+#canvas.tool-addanchor, #canvas.tool-delanchor, #canvas.tool-fillet { cursor: crosshair; }
 #zoomBtns { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
 #zoomBtns button {
   width: 40px; height: 40px; background: rgba(255,255,255,.95); border: 1px solid var(--line2);
@@ -270,6 +276,12 @@ body.preview-open #printOverlay { display: flex; }
 }
 .pb-text { flex: 1; min-width: 220px; font-size: .88em; line-height: 1.5; }
 .pb-text .notice { opacity: .85; font-size: .92em; margin-top: 2px; }
+.pb-corr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.pb-corr input {
+  width: 6em; padding: 5px 6px; border: 1px solid rgba(255,255,255,.4); border-radius: 6px;
+  background: #fff; color: #222; font-size: 1em; min-height: 32px;
+}
+.pb-corr b { color: #ffd479; }
 .pb-actions { display: flex; gap: 8px; }
 .pb-actions button { border: none; border-radius: 8px; padding: 9px 16px; background: rgba(255,255,255,.16); color: #fff; }
 .pb-actions button.primary { background: var(--accent); font-weight: 700; }

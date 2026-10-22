@@ -9,6 +9,7 @@ import { editor } from '../editor/editor.js';
 import * as ops from '../editor/ops.js';
 import { penFinish, penTool } from '../editor/tools/pen.js';
 import { deleteAnchors, toggleClosedSel, convertAnchors, toggleBreak } from '../editor/tools/direct.js';
+import { filletApply, filletCancel, initFilletUi } from '../editor/tools/fillet.js';
 import { ICONS } from './icons.js';
 import { t, getLang, setLang, onLangChange, applyI18n } from '../i18n.js';
 
@@ -33,6 +34,8 @@ const CMDS = {
   convert: () => convertAnchors(),
   breakToggle: () => toggleBreak(),
   deleteAnchor: () => deleteAnchors(),
+  filletApply: () => filletApply(),
+  filletCancel: () => filletCancel(),
 };
 
 export function initChrome() {
@@ -47,6 +50,7 @@ export function initChrome() {
   document.querySelectorAll('[data-cmd]').forEach((b) => {
     b.addEventListener('click', () => { const f = CMDS[b.dataset.cmd]; if (f) f(); });
   });
+  initFilletUi();
   // ズーム
   document.getElementById('btnFit').addEventListener('click', () => editor.fitPaper());
   document.getElementById('btnZoomIn').addEventListener('click', () => editor.view.zoomCenter(1.25));

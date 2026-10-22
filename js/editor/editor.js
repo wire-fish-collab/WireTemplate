@@ -15,6 +15,7 @@ import { titleLayout } from '../annot/titleblock.js';
 import { summaryLayout } from '../annot/summary.js';
 import { textObjLayout } from '../render/render.js';
 import { fmt, unionRects, pointInRect } from '../util.js';
+import { contentBox } from '../print/safe.js';
 import { BLUE, ovPath, ovRect } from './overlay.js';
 
 export const editor = {
@@ -147,11 +148,11 @@ export const editor = {
     if (!this.view) return;
     const v = this.view, k = v.px(1);
     const pd = paperDims(doc.page);
-    const m = doc.page.margin;
+    const cb = contentBox(pd, doc.page);   // 実効余白（印刷の安全域とのmax）の内側を点線で示す
     v.layerPaper.innerHTML =
       `<rect x="${fmt(1.2 * k * 3)}" y="${fmt(1.2 * k * 3)}" width="${fmt(pd.w)}" height="${fmt(pd.h)}" fill="#000" fill-opacity=".18"/>`
       + `<rect x="0" y="0" width="${fmt(pd.w)}" height="${fmt(pd.h)}" fill="#fff"/>`
-      + `<rect x="${fmt(m)}" y="${fmt(m)}" width="${fmt(pd.w - m * 2)}" height="${fmt(pd.h - m * 2)}" fill="none" stroke="#9db4d6" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`;
+      + `<rect x="${fmt(cb.minX)}" y="${fmt(cb.minY)}" width="${fmt(cb.maxX - cb.minX)}" height="${fmt(cb.maxY - cb.minY)}" fill="none" stroke="#9db4d6" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`;
     this.renderUnderlay();
     v.layerContent.innerHTML = renderContent(doc, { gray: false });
 
@@ -234,6 +235,9 @@ export const editor = {
       case 'v': this.setTool('select'); break;
       case 'a': this.setTool('direct'); break;
       case 'p': this.setTool('pen'); break;
+      case '+': this.setTool('addanchor'); break;   // Illustrator と同じ + / -
+      case '-': this.setTool('delanchor'); break;
+      case 'r': this.setTool('fillet'); break;
       case 't': this.setTool('text'); break;
       case 'f': this.fitPaper(); break;
       default: return;
