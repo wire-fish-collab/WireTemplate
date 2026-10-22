@@ -3,8 +3,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>WireTemplate</title>
-<link rel="icon" href="data:,">
+<title>WireTemplate — 針金細工の型紙づくり</title>
+<meta name="description" content="針金細工（ワイヤーアート）の原寸の型紙をブラウザだけで作るアプリ。描く・SVGを読み込む、針金の長さと太さを自動で注記、印刷/PDF保存。">
+<meta name="theme-color" content="#1a1a2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WireTemplate">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WireTemplate">
+<meta property="og:title" content="WireTemplate — 針金細工の型紙づくり">
+<meta property="og:description" content="針金細工の原寸の型紙をブラウザだけで作るアプリ。針金の長さと太さを自動で注記し、印刷/PDF保存できます。">
+<meta property="og:image" content="https://wire-fish-collab.github.io/WireTemplate/icons/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:url" content="https://wire-fish-collab.github.io/WireTemplate/">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -15,6 +33,7 @@
       <h1>WireTemplate</h1>
       <span class="sub" data-i18n="app.sub"></span>
     </div>
+    <button id="btnMenu" class="menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="fileBtns" data-i18n="menu.title"></button>
     <div class="hgroup" id="fileBtns">
       <button id="btnNew" data-i18n="file.new"></button>
       <button id="btnOpen" data-i18n="file.open"></button>
@@ -22,12 +41,14 @@
       <button id="btnImport" data-i18n="file.import"></button>
       <button id="btnPhoto" data-i18n="file.photo" data-i18n-title="tip.photo"></button>
       <button id="btnExport" data-i18n="file.export"></button>
+      <button id="btnSample" data-i18n="file.sample" data-i18n-title="tip.sample"></button>
     </div>
     <div class="hgroup">
       <button id="btnUndo" class="icon-btn" data-icon="undo" data-i18n-title="edit.undo"></button>
       <button id="btnRedo" class="icon-btn" data-icon="redo" data-i18n-title="edit.redo"></button>
     </div>
     <div class="hgroup right">
+      <button id="btnHelp" class="help-btn" data-i18n-title="help.title"><span class="lbl-wide" data-i18n="help.btn"></span><span class="lbl-narrow" aria-hidden="true">?</span></button>
       <button id="btnLang" data-i18n-title="lang.toggle">English</button>
       <button id="btnPrint" class="primary" data-i18n="file.print"></button>
     </div>
@@ -92,6 +113,14 @@
         <button id="btnFit" class="icon-btn" data-icon="fit" data-i18n-title="view.fit"></button>
       </div>
       <div id="dropHint" data-i18n="drop.hint"></div>
+      <div id="welcome" role="note" hidden>
+        <span data-i18n="welcome.text"></span>
+        <span class="welcome-actions">
+          <button id="welcomeSample" class="primary" data-i18n="welcome.sample"></button>
+          <button id="welcomeHelp" data-i18n="welcome.help"></button>
+        </span>
+        <button id="welcomeClose" class="welcome-x" data-i18n-title="common.close">×</button>
+      </div>
     </div>
 
     <!-- ═══ 右(スマホでは下のシート): プロパティ ═══ -->
@@ -158,6 +187,8 @@
           <summary data-i18n="sum.panel"></summary>
           <div id="summaryBox"></div>
         </details>
+
+        <p class="about"><span data-i18n="about.by"></span> <a href="https://yaouo.jp" target="_blank" rel="noopener">WIRE WORK YAOUO</a> · <span data-i18n="about.license"></span></p>
       </div>
     </aside>
   </div>
@@ -167,6 +198,81 @@
 <input type="file" id="fileSvg" accept=".svg,image/svg+xml" multiple hidden>
 <input type="file" id="filePhoto" accept="image/*,.heic,.heif" hidden>
 <div id="toast" role="status"></div>
+<div id="updateBar" role="status" hidden>
+  <span data-i18n="pwa.update"></span>
+  <button id="btnUpdate" class="primary" data-i18n="pwa.reload"></button>
+  <button id="btnUpdateLater" class="x" data-i18n-title="common.close">×</button>
+</div>
+
+<!-- ═══ 使い方ダイアログ ═══ -->
+<div id="helpModal" class="modal-overlay">
+  <div class="modal help">
+    <div class="modal-head"><h2 data-i18n="help.title"></h2><button id="helpClose" class="modal-x" data-i18n-title="common.close">×</button></div>
+    <div class="help-body">
+      <h3 data-i18n="help.steps.title"></h3>
+      <ol class="help-steps">
+        <li>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 36C12 6 28 46 42 12" /><circle cx="6" cy="36" r="3" class="f"/><circle cx="42" cy="12" r="3" class="f"/></svg>
+          <b data-i18n="help.step1.t"></b><span data-i18n="help.step1.d"></span>
+        </li>
+        <li>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 34C9 14 26 14 30 26S42 38 43 22"/><rect x="26" y="5" width="19" height="11" rx="2"/><path d="M30 10.5h11"/></svg>
+          <b data-i18n="help.step2.t"></b><span data-i18n="help.step2.d"></span>
+        </li>
+        <li>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="5" width="34" height="38" rx="2"/><path d="M13 31h22M13 37h14"/><path d="M13 12c4-4 8 4 12 0s6 2 10-1" /></svg>
+          <b data-i18n="help.step3.t"></b><span data-i18n="help.step3.d"></span>
+        </li>
+        <li>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 18V6h20v12"/><rect x="5" y="18" width="38" height="16" rx="3"/><rect x="14" y="28" width="20" height="14"/></svg>
+          <b data-i18n="help.step4.t"></b><span data-i18n="help.step4.d"></span>
+        </li>
+      </ol>
+
+      <h3 data-i18n="help.tools.title"></h3>
+      <ul class="help-list">
+        <li data-i18n="help.tool.select"></li>
+        <li data-i18n="help.tool.direct"></li>
+        <li data-i18n="help.tool.pen"></li>
+        <li data-i18n="help.tool.text"></li>
+        <li data-i18n="help.tool.pan"></li>
+      </ul>
+
+      <h3 data-i18n="help.keys.title"></h3>
+      <table class="keytbl">
+        <tr><td><kbd>V</kbd> <kbd>A</kbd> <kbd>P</kbd> <kbd>T</kbd></td><td data-i18n="help.key.tools"></td></tr>
+        <tr><td><kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd></td><td data-i18n="help.key.undo"></td></tr>
+        <tr><td><kbd>Shift</kbd>+<kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd></td><td data-i18n="help.key.redo"></td></tr>
+        <tr><td><kbd>Ctrl/Cmd</kbd>+<kbd>A</kbd></td><td data-i18n="help.key.all"></td></tr>
+        <tr><td><kbd>Ctrl/Cmd</kbd>+<kbd>D</kbd></td><td data-i18n="help.key.dup"></td></tr>
+        <tr><td><kbd>Delete</kbd></td><td data-i18n="help.key.del"></td></tr>
+        <tr><td><kbd>Enter</kbd> / <kbd>Esc</kbd></td><td data-i18n="help.key.finish"></td></tr>
+        <tr><td><kbd>&larr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd></td><td data-i18n="help.key.nudge"></td></tr>
+        <tr><td><kbd>F</kbd></td><td data-i18n="help.key.fit"></td></tr>
+        <tr><td><kbd>Ctrl/Cmd</kbd>+<kbd>P</kbd></td><td data-i18n="help.key.print"></td></tr>
+      </table>
+
+      <h3 data-i18n="help.print.title"></h3>
+      <p data-i18n="help.print.body"></p>
+      <svg class="help-bar" viewBox="0 0 300 44" aria-hidden="true"><path d="M10 14v16M290 14v16M10 22h280"/><text x="150" y="40" text-anchor="middle" data-i18n="help.print.bar"></text></svg>
+
+      <h3 data-i18n="help.ai.title"></h3>
+      <p data-i18n="help.ai.body"></p>
+
+      <h3 data-i18n="help.install.title"></h3>
+      <ul class="help-list">
+        <li data-i18n="help.install.ios"></li>
+        <li data-i18n="help.install.android"></li>
+        <li data-i18n="help.install.pc"></li>
+      </ul>
+      <p data-i18n="help.install.offline"></p>
+    </div>
+    <div class="help-foot">
+      <p class="about"><span data-i18n="about.by"></span> <a href="https://yaouo.jp" target="_blank" rel="noopener">WIRE WORK YAOUO</a> (yaouo.jp) · <span data-i18n="about.license"></span></p>
+      <button id="helpOk" class="primary" data-i18n="help.close"></button>
+    </div>
+  </div>
+</div>
 
 <!-- ═══ SVG 読み込みダイアログ ═══ -->
 <div id="importModal" class="modal-overlay">

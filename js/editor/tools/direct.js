@@ -11,6 +11,7 @@
 
 import { doc } from '../../model/doc.js';
 import { editor } from '../editor.js';
+import { hitPx, HIT_TOUCH_POINT, HIT_TOUCH_LINE } from '../../util.js';
 import {
   nearestOnPath, insertAnchor, toggleSmooth, isSmooth, pathToD, translatePath, removeAnchor,
 } from '../../model/path.js';
@@ -40,7 +41,7 @@ function handleAnchors() {
 
 function hitAnchorOrHandle(ev) {
   const k = editor.view.px(1);
-  const R = (ev.type === 'touch' ? 16 : 10) * k;
+  const R = hitPx(ev, 10, HIT_TOUCH_POINT) * k;
   let best = null;
   const consider = (d, v) => { if (d <= R && (!best || d < best.d)) best = { d, ...v }; };
   for (const { pid, i } of handleAnchors()) {
@@ -94,7 +95,7 @@ export const directTool = {
     }
     // 選択中パスの線上: ダブル=アンカー挿入、ドラッグ=パス移動
     const k = editor.view.px(1);
-    const tol = (ev.type === 'touch' ? 14 : 9) * k;
+    const tol = hitPx(ev, 9, HIT_TOUCH_LINE) * k;
     let seg = null;
     for (const p of editor.selPaths()) {
       if (p.anchors.length < 2) continue;
@@ -113,7 +114,7 @@ export const directTool = {
       return;
     }
     // 他のパスをクリック → 選択切替
-    const h2 = editor.hitTest(ev.pt, ev.type === 'touch' ? 14 : 9);
+    const h2 = editor.hitTest(ev.pt, hitPx(ev, 9, HIT_TOUCH_LINE));
     if (h2 && (h2.kind === 'path')) {
       editor.setAnchorSel([]);
       if (ev.shift) editor.addSel(h2.id); else editor.setSel([h2.id]);

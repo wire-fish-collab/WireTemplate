@@ -8,6 +8,7 @@
 
 import { doc } from '../../model/doc.js';
 import { editor } from '../editor.js';
+import { hitPx, HIT_TOUCH_POINT, HIT_TOUCH_LINE } from '../../util.js';
 import { transformPath, translatePath, flattenPath, pathBBox } from '../../model/path.js';
 import { about, scale, rotate, apply, scaleFactor, translate } from '../../geom/affine.js';
 import { segIntersectsRect, dist } from '../../geom/bezier.js';
@@ -68,7 +69,7 @@ function hitHandle(ev) {
   const b = editor.selBounds();
   if (!b) return null;
   const k = editor.view.px(1);
-  const R = (ev.type === 'touch' ? 16 : 10) * k;
+  const R = hitPx(ev, 10, HIT_TOUCH_POINT) * k;
   const { pts, c } = handlePts(b, k);
   // 回転ハンドルを先に（ボックスが小さいとき角と重なりにくいように）
   const order = [pts[pts.length - 1], ...pts.slice(0, -1)];
@@ -109,7 +110,7 @@ export const selectTool = {
       return;
     }
     // 2) 要素
-    const hit = editor.hitTest(ev.pt, ev.type === 'touch' ? 14 : 9);
+    const hit = editor.hitTest(ev.pt, hitPx(ev, 9, HIT_TOUCH_LINE));
     if (hit) {
       if (hit.kind === 'annot') {
         if (!editor.sel.has(hit.id)) editor.setSel([hit.id]);

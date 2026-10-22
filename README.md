@@ -10,7 +10,7 @@
 - 日本語 / 英語の切り替え（ヘッダーのボタン。初期値はブラウザの言語）
 - 画面・印刷・SVG書き出しは同じ座標（1ユニット = 1mm）なので、印刷はそのまま原寸
 
-> 現在は Phase 2（描く・読む・注記・印刷 + 写真からのパス変換・下絵）。PWA 化・公開（Phase 3）はこれから。
+> 現在は Phase 3（仕上げ）まで実装済み: PWA（インストール・オフライン）、スマホ向け画面、アプリ内ヘルプ、初回ガイド。公開（GitHub Pages）はこれから。
 
 ## 起動
 
@@ -29,6 +29,7 @@ ES modules を使うので `file://` 直開きでは動きません（何らか�
 | `/?demo` | サンプル型紙（針金の魚: 4本・太さ違い・タイトル付き）を読み込む。自動保存は使わない |
 | `/?demo=print` | サンプルを読み込み、そのまま印刷プレビューを開く（スクリーンショット確認用） |
 | `/?demo=photo` | 生成したテスト画像（魚のシルエット・目・渦巻き）で写真変換ダイアログを開く。`&mode=centerline`（中心線）、`&thr=100`（しきい値）、`&invert=1`（反転）も指定可 |
+| `/?sw` | localhost で Service Worker を登録する（開発中は古いキャッシュを見ないよう、localhost では既定で登録しない）。`?nosw` は登録せず、登録済みの SW とキャッシュを外す |
 | `/test/test.html` | ブラウザ内テスト（弧長・SVG読込・単位・規格・整列・印刷ページ。PASS/FAIL 一覧） |
 
 node でテストする場合（DOM 非依存部分 + 簡易 DOMParser で SVG 読込も検証）:
@@ -88,18 +89,53 @@ node test/run.mjs
 - 全ページの隅に **100mm 確認バー**。**印刷ダイアログで倍率「100%（実際のサイズ）」、「用紙に合わせる」はオフ**にして、バーを定規で測ってください（iPhone などは自動で縮小されることがあります）
 - PDF にするには、送信先で「PDFとして保存」を選びます（日本語フォントの埋め込みはブラウザ任せ）
 
+### 初回とヘルプ
+
+- 自動保存が無い初回は空の A4 で始まり、「サンプルを開く / 使い方」のお知らせが出ます（×で閉じると以後出ません）。ヘッダーの「サンプル」でいつでも開けます
+- ヘッダーの「使い方」: 4ステップ、ツール、ショートカット、原寸印刷と 100mm バー、Illustrator からの SVG 書き出し、インストール方法
+
 ### 保存
 
 - 作業中は localStorage に自動保存し（下絵の写真は大きいと自動保存から外れます）、次回起動時に復元
 - 「保存」＝プロジェクト JSON をダウンロード、「開く」＝読み込み。「SVG書出」＝mm 単位の SVG（注記・タイトル込み）
 - 作者名と URL は次回の新規ドキュメントのために記憶
 
+## アプリとして使う（インストール）
+
+公開後の URL（https://wire-fish-collab.github.io/WireTemplate/）から、ホーム画面やアプリ一覧に追加できます（アプリ内の「使い方」にも同じ案内があります）。
+
+- iPhone / iPad（Safari）: 共有ボタン → ホーム画面に追加
+- Android（Chrome）: メニュー → アプリをインストール
+- パソコン（Chrome / Edge）: アドレスバー右端のインストールアイコン
+
+## オフラインで使う
+
+一度開くと Service Worker（`sw.js`）がアプリ本体をキャッシュし、ネットが無くても開けます（cache-first）。作品はブラウザの localStorage に自動保存されます。
+新しい版を公開したあとは、次に開いたときに画面下へ「新しいバージョンがあります — 再読み込み」が出ます。
+
+## リリース手順
+
+```bash
+python3 tools/build-sw-list.py --bump   # sw.js の precache 一覧を作り直し、CACHE を wt-vN → wt-v(N+1) に
+node test/run.mjs                       # precache の漏れも検査される
+git add -A && git commit -m "Release: ..."
+git push                                # GitHub Pages が配信
+```
+
+- ファイルを追加・削除したら `python3 tools/build-sw-list.py`（`--check` は更新が必要なら終了コード 1）。一覧は sw.js の `BEGIN/END PRECACHE` の間だけ書き換わります
+- CACHE の番号を上げ忘れると、利用者の端末が古いファイルを使い続けます
+- Pages の設定: Settings → Pages → Branch: main / root。パスはすべて相対なので `/WireTemplate/` 配下でも動きます
+- 動作確認: `python3 serve.py` → `http://localhost:8933/?sw` を開き、DevTools の Application で SW とキャッシュを確認（オフラインにして再読み込み）。`?nosw` で外せます
+
 ## ファイル構成
 
 ```
 index.html  serve.py  README.md  LICENSE  .gitignore
+manifest.webmanifest  sw.js   PWA（インストール情報・オフライン用キャッシュ）
+icons/                      icon.svg, icon-192/512.png, icon-maskable-512.png, apple-touch-icon.png, favicon-32.png, og.png
+tools/build-sw-list.py      sw.js の precache 一覧の再生成・CACHE 番号の更新
 css/app.css
-js/main.js                  起動・?demo の処理
+js/main.js                  起動・?demo の処理  / js/pwa.js  Service Worker の登録と更新通知
 js/i18n.js                  t('key')・言語切替  / js/locales/ja.js en.js（画面の文言はすべてここ）
 js/util.js                  エスケープ・localStorage ラッパー・テキスト幅の概算 ほか
 js/demo.js                  サンプル型紙（魚）
@@ -114,7 +150,7 @@ js/io/     pathd.js（path d・図形の解析）  svgimport.js  svgexport.js  p
 js/editor/ view.js（パン/ズーム/ポインター）  editor.js（選択・描画・当たり判定）  ops.js  overlay.js
            tools/select.js direct.js pen.js text.js
 js/print/  print.js         印刷ページ（1枚 / 分割・トンボ・100mmバー）とプレビュー
-js/ui/     chrome.js panel.js importdialog.js photodialog.js files.js icons.js toast.js
+js/ui/     chrome.js panel.js importdialog.js photodialog.js files.js help.js icons.js toast.js
 test/      test.html  run.mjs  cases.js  xmlshim.mjs  fixtures/*.svg
 ```
 
@@ -126,7 +162,8 @@ test/      test.html  run.mjs  cases.js  xmlshim.mjs  fixtures/*.svg
 - 印刷の原寸精度はブラウザ・OS・プリンターの設定に依存（100mm バーで確認してください）
 - 写真変換は作業画像が 800px のため、細かい模様は粗くなります。写真の種類によってはしきい値・反転・なめらかさの調整が必要です（中心線は線画向けで、太い面は骨格に細られます）
 - 下絵の画像は長辺 1600px の JPEG に縮小して保存します。元の画像データは保持しません
-- .ai / PDF の直接読み込み、PWA 化・公開は今後のフェーズ
+- .ai / PDF の直接読み込みは今後のフェーズ
+- 狭い画面ではヘッダーのファイル操作が「メニュー」に入り、ツールのバー（整列など）は横にスクロールします。ページ全体のピンチ拡大は止めています（編集画面は2本指で拡大）
 
 ---
 
@@ -172,7 +209,14 @@ Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the prin
 
 ## Known limitations
 
-Text cannot be rotated; dragging a line in Points mode moves the whole path rather than reshaping the curve; the end allowance is global; photo conversion works on an 800 px working image, and Centerline is meant for line art (thick areas are reduced to skeletons); the underlay is stored as a ≤1600 px JPEG; `.ai` / PDF import and PWA/publishing are planned for later phases.
+Text cannot be rotated; dragging a line in Points mode moves the whole path rather than reshaping the curve; the end allowance is global; photo conversion works on an 800 px working image, and Centerline is meant for line art (thick areas are reduced to skeletons); the underlay is stored as a ≤1600 px JPEG; `.ai` / PDF import is planned for a later phase.
+
+## Install as an app / Offline / Release
+
+- **Install**: iPhone / iPad (Safari): Share > Add to Home Screen. Android (Chrome): Menu > Install app. Desktop Chrome / Edge: install icon in the address bar. The in-app "Help" dialog has the same notes.
+- **Offline**: after the first visit a Service Worker (`sw.js`, cache-first, versioned cache `wt-vN`) keeps the app available without a network; work is autosaved in localStorage. When a new version is deployed, a "A new version is available — Reload" bar appears. On localhost the SW is registered only with `?sw` (so development never sees stale files); `?nosw` skips registration and removes an existing SW and its caches.
+- **Release**: `python3 tools/build-sw-list.py --bump` (rebuilds the precache list and bumps `CACHE`), `node test/run.mjs`, commit, push (GitHub Pages serves the repo root). All paths are relative, so the app works under `/WireTemplate/`.
+- **Mobile**: below 900 px the file buttons collapse into a "Menu" dropdown; touch hit radius is 22 px for anchors and handles; page-level pinch / double-tap zoom is disabled (the canvas handles pinch itself) and inputs are 16 px to avoid iOS auto-zoom.
 
 ## License
 

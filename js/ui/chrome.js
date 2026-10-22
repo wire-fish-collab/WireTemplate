@@ -1,6 +1,7 @@
 // chrome.js — ヘッダー・ツールバー・アクションバー・ズームボタンの配線
 //
 // HTML 側のボタン（id / data-cmd / data-tool）に、editor・ops・各ツールの関数をつなぐ。
+// 狭い画面では「メニュー」ボタンでファイル操作のボタン群を開閉する。
 // アクションバーは現在のツールに応じてグループを出し分ける（data-tools 属性）。
 
 import { doc } from '../model/doc.js';
@@ -59,6 +60,18 @@ export function initChrome() {
   langBtn.addEventListener('click', () => setLang(getLang() === 'ja' ? 'en' : 'ja'));
   onLangChange(() => { applyI18n(); syncLang(); editor.requestRender(); editor.emit('lang'); });
   syncLang();
+
+  // 狭い画面: ファイル操作のボタン群は「メニュー」から開くドロップダウンになる（CSS 側で切替）
+  const menuBtn = document.getElementById('btnMenu');
+  const menu = document.getElementById('fileBtns');
+  const setMenu = (open) => {
+    document.body.classList.toggle('menu-open', open);
+    menuBtn.setAttribute('aria-expanded', String(open));
+  };
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(!document.body.classList.contains('menu-open')); });
+  menu.addEventListener('click', () => setMenu(false));
+  document.addEventListener('click', (e) => { if (!menu.contains(e.target)) setMenu(false); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
 
   const refresh = () => {
     document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === editor.toolId));

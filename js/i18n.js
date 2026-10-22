@@ -52,6 +52,11 @@ export function applyI18n(root = document) {
     el.setAttribute('aria-label', s);
   });
   root.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
+  if (root === document) { // タイトルと説明文（検索・共有用）も言語に合わせる
+    document.title = t('meta.title');
+    const d = document.querySelector('meta[name="description"]');
+    if (d) d.setAttribute('content', t('meta.desc'));
+  }
 }
 
 setLang(detectLang(), { save: false });

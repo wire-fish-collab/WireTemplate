@@ -17,6 +17,12 @@ export function fmt(v, d = 3) {
   return s.indexOf('.') < 0 ? s : s.replace(/0+$/, '').replace(/\.$/, '');
 }
 
+// 当たり判定の半径（画面 px）。指は細かい狙いが難しいので、タッチのときだけ大きくする。
+// 点・ハンドルは 22px（片側）、線や注記は 18px。マウス・ペンは従来どおり。
+export const HIT_TOUCH_POINT = 22;
+export const HIT_TOUCH_LINE = 18;
+export const hitPx = (ev, mouse, touch) => (ev && ev.type === 'touch' ? touch : mouse);
+
 export function storageGet(key) {
   try { return localStorage.getItem(key); } catch (e) { return null; }
 }

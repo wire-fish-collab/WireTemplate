@@ -8,6 +8,7 @@ import { importSvgFiles } from './importdialog.js';
 import { openPhotoDialog } from './photodialog.js';
 import { openPrintPreview, closePrintPreview } from '../print/print.js';
 import { downloadBlob, safeFileName } from '../util.js';
+import { buildDemo } from '../demo.js';
 import { toast } from './toast.js';
 import { t } from '../i18n.js';
 
@@ -18,6 +19,14 @@ async function openProject(file) {
     await loadProjectFile(file);
     editor.fitPaper();
   } catch (e) { toast(t('file.badproject')); }
+}
+
+// サンプル型紙（針金の魚）を開く。編集中の内容があれば確認し、開いたら true
+export function loadSample() {
+  if (doc.paths.length || doc.texts.length) { if (!window.confirm(t('confirm.sample'))) return false; }
+  buildDemo(doc);
+  editor.fitPaper();
+  return true;
 }
 
 const isPhoto = (f) => (/^image\//.test(f.type) && f.type !== 'image/svg+xml') || /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(f.name);
@@ -41,6 +50,7 @@ export function initFiles() {
     doc.commit();
     editor.fitPaper();
   });
+  $('btnSample').addEventListener('click', () => loadSample());
   $('btnOpen').addEventListener('click', () => $('fileProject').click());
   $('fileProject').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f); });
   $('btnSave').addEventListener('click', () => downloadProject());

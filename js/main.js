@@ -5,6 +5,7 @@
 //   ?demo=print  サンプルを読み込み、そのまま印刷プレビューを開く（スクリーンショット確認用）
 //   ?demo=photo  生成したテスト画像（魚のシルエット・目・渦巻き）で写真変換ダイアログを開く。
 //                &mode=centerline で中心線モード、&thr=100 でしきい値、&invert=1 で反転
+//   ?sw / ?nosw  localhost で Service Worker を登録する / https でも登録しない（js/pwa.js）
 
 import { doc } from './model/doc.js';
 import { editor } from './editor/editor.js';
@@ -22,6 +23,8 @@ import { openPrintPreview } from './print/print.js';
 import { openPhotoDialog } from './ui/photodialog.js';
 import { makeDemoPhoto } from './demo.js';
 import { applyI18n, getLang } from './i18n.js';
+import { initHelp, initWelcome } from './ui/help.js';
+import { initPwa } from './pwa.js';
 
 function boot() {
   applyI18n();
@@ -35,16 +38,19 @@ function boot() {
   initChrome();
   initPanel();
   initFiles();
+  initHelp();
 
+  let restored = true;      // 初回バナーを出さない既定
   if (photoDemo) {
     doc.reset();            // 空の用紙から（自動保存は使わない）
   } else if (demo) {
     buildDemo(doc);
   } else {
-    const restored = restoreAutosave();
-    if (!restored) { applyPrefsToDoc(); }
+    restored = restoreAutosave();
+    if (!restored) { applyPrefsToDoc(); }   // 自動保存が無ければ空の A4 から
     startAutosave();
   }
+  initWelcome(restored);
   editor.setTool('select');
   editor.fitPaper();
   document.documentElement.lang = getLang();
@@ -55,6 +61,10 @@ function boot() {
       threshold: params.has('thr') ? +params.get('thr') : undefined, invert: params.get('invert') === '1',
     });
   }
+
+  // iOS Safari のページ全体のピンチ拡大を止める（編集画面は touch-action: none で別途止めている）
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  initPwa();
 
   // 開発・確認用に公開
   window.__wt = { doc, editor };

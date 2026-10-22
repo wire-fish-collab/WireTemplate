@@ -13,7 +13,7 @@ import { editor } from '../editor.js';
 import { makePath, anchor, reversePath, pathToD } from '../../model/path.js';
 import { dist } from '../../geom/bezier.js';
 import { BLUE, ovSquare, ovCircle, ovPath } from '../overlay.js';
-import { fmt } from '../../util.js';
+import { fmt, hitPx, HIT_TOUCH_POINT } from '../../util.js';
 
 let curId = null;
 let drag = null;
@@ -21,7 +21,7 @@ let hoverPt = null;
 
 const curPath = () => (curId ? doc.getPath(curId) : null);
 
-function radius(ev) { return (ev && ev.type === 'touch' ? 16 : 10) * editor.view.px(1); }
+function radius(ev) { return hitPx(ev, 10, HIT_TOUCH_POINT) * editor.view.px(1); }
 
 function snap45(from, pt) {
   const dx = pt[0] - from[0], dy = pt[1] - from[1];

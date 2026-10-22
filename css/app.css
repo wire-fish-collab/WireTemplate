@@ -2,7 +2,9 @@
  *
  * 方針: 変数で色を管理した明るいテーマ（wirecraft と同系統）。
  * レイアウトは flex で「ヘッダー / アクションバー / [ツール | 編集画面 | パネル]」。
- * 幅 700px 未満ではパネルが下のシート（折りたたみ可）になる。
+ * 幅 900px 以下ではヘッダーのファイル操作が「メニュー」のドロップダウンになり、
+ * 700px 未満ではパネルが下のシート（折りたたみ可）になる。
+ * ページ全体のピンチ・ダブルタップ拡大は止める（touch-action）。入力欄は iOS の自動ズームを避けるため 16px 以上。
  * 印刷時は #printOverlay だけを表示する（ページ寸法は JS が @page を差し込む）。
  */
 
@@ -28,6 +30,7 @@ body {
   font-family: 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP', system-ui, sans-serif;
   background: var(--bg); color: var(--ink); overflow: hidden;
   -webkit-text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
 input, select, textarea { font: inherit; color: inherit; }
@@ -40,6 +43,8 @@ input, select, textarea { font: inherit; color: inherit; }
   padding: 7px 14px; flex-shrink: 0; overflow-x: auto; scrollbar-width: none;
 }
 #topbar::-webkit-scrollbar { display: none; }
+.menu-btn { display: none; }
+.lbl-narrow { display: none; }
 .brand { display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; }
 .brand h1 { font-size: 1.05em; letter-spacing: .04em; }
 .brand .sub { font-size: .7em; opacity: .6; white-space: nowrap; }
@@ -60,7 +65,7 @@ input, select, textarea { font: inherit; color: inherit; }
 #actionbar {
   background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0;
   display: flex; align-items: center; gap: 6px; padding: 5px 10px; min-height: 46px;
-  overflow-x: auto; scrollbar-width: thin;
+  overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
 }
 .agroup { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--line); }
 .agroup:last-child { border-right: none; }
@@ -162,6 +167,54 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ── 更新のお知らせ（Service Worker）/ 初回バナー ── */
+#updateBar {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 410; display: flex; align-items: center; gap: 10px;
+  background: var(--head); color: #fff; padding: 8px 10px 8px 16px; border-radius: 12px; font-size: .88em;
+  box-shadow: 0 4px 18px rgba(0,0,0,.35); max-width: 94vw;
+}
+#updateBar button { border: none; border-radius: 8px; padding: 7px 14px; background: rgba(255,255,255,.16); color: #fff; min-height: 34px; }
+#updateBar button.primary { background: var(--accent); font-weight: 700; }
+#updateBar button:disabled { opacity: .5; }
+#updateBar button.x { background: none; font-size: 1.3em; line-height: 1; padding: 4px 8px; opacity: .7; }
+#welcome {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 4; width: max-content; max-width: calc(100% - 24px);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px;
+  background: #fff; border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 3px 14px rgba(0,0,0,.2);
+  padding: 9px 40px 9px 14px; font-size: .86em; line-height: 1.5;
+}
+.welcome-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#welcome button:not(.welcome-x) { border: 1px solid var(--line2); background: #fff; border-radius: var(--radius); padding: 6px 12px; min-height: 34px; }
+#welcome button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.welcome-x { position: absolute; top: 4px; right: 6px; width: 32px; height: 32px; border: none; background: none; font-size: 1.4em; line-height: 1; color: var(--muted); }
+.about { font-size: .82em; color: var(--muted); margin: 14px 0 4px; line-height: 1.6; }
+.about a { color: var(--accent); }
+
+/* ── 使い方ダイアログ ── */
+.modal.help { width: min(760px, 96vw); }
+.help-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 16px; line-height: 1.7; font-size: .9em; -webkit-overflow-scrolling: touch; }
+.help-body h3 { font-size: .86em; color: #66727f; letter-spacing: .05em; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+.help-body p { margin: 6px 0; }
+.help-steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.help-steps li { display: flex; flex-direction: column; gap: 3px; background: #f6f8fb; border-radius: 10px; padding: 10px 11px; font-size: .92em; line-height: 1.5; }
+.help-steps li svg { width: 44px; height: 44px; margin-bottom: 2px; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.help-steps li svg .f { fill: currentColor; stroke: none; }
+.help-steps li b { color: #1a1a2e; }
+.help-steps li > span { color: #556; }
+.help-list { margin: 4px 0 4px 1.3em; }
+.help-list li { margin: 4px 0; }
+.keytbl { border-collapse: collapse; width: 100%; font-size: .94em; }
+.keytbl td { padding: 4px 6px; border-bottom: 1px solid #eef2f6; vertical-align: top; }
+.keytbl td:first-child { white-space: nowrap; width: 1%; padding-right: 16px; }
+kbd { display: inline-block; font: inherit; font-size: .88em; padding: 0 6px; min-width: 1.6em; text-align: center; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: #fff; margin: 0 1px; }
+.help-bar { display: block; width: min(100%, 300px); height: auto; margin: 8px 0; stroke: var(--ink); stroke-width: 2; fill: var(--ink); stroke-linecap: butt; }
+.help-bar path { fill: none; }
+.help-bar text { stroke: none; font-size: 14px; }
+.help-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 8px 16px 10px; border-top: 1px solid var(--line); }
+.help-foot .about { margin: 0; }
+.help-foot button { border: 1px solid var(--line2); background: #fff; border-radius: var(--radius); padding: 9px 22px; min-height: 40px; }
+.help-foot button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+
 /* ── モーダル（SVG 読み込み） ── */
 .modal-overlay {
   position: fixed; inset: 0; z-index: 300; background: rgba(20,24,38,.55);
@@ -243,16 +296,38 @@ body.preview-open #printOverlay { display: flex; }
   #printRoot .print-page > svg { display: block; }
 }
 
+/* ── やや狭い画面（タブレット縦など）: ファイル操作は「メニュー」に畳む。元に戻す・言語・印刷は出したまま ── */
+@media (max-width: 900px) {
+  #topbar { position: relative; flex-wrap: wrap; overflow-x: visible; gap: 6px 8px; padding: 6px 10px; }
+  .menu-btn { display: inline-flex; align-items: center; }
+  .lbl-wide { display: none; }
+  .lbl-narrow { display: inline; font-weight: 700; }
+  #fileBtns {
+    display: none; position: absolute; top: calc(100% + 2px); left: 8px; z-index: 60; flex-direction: column; gap: 2px;
+    min-width: 190px; padding: 6px; background: var(--head); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  }
+  body.menu-open #fileBtns { display: flex; }
+  #fileBtns button { text-align: left; min-height: 44px; padding: 8px 14px; font-size: .9em; }
+  #topbar .menu-btn[aria-expanded="true"] { background: rgba(255,255,255,.3); }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  /* iOS は 16px 未満の入力欄にフォーカスすると画面を拡大してしまう */
+  input[type="text"], input[type="number"], input[type="url"], select, textarea { font-size: 16px; }
+}
+
 /* ── 狭い画面（スマホ）: パネルが下のシート ── */
 @media (max-width: 700px) {
-  /* ヘッダーは折り返して2〜3段に: 言語と印刷が常に見えるよう右上に置く */
-  #topbar { flex-wrap: wrap; overflow-x: visible; gap: 6px 8px; padding: 6px 8px; }
+  /* ヘッダーは2段: 1段目＝ブランド・使い方・言語・印刷、2段目＝メニュー・元に戻す/やり直す */
   .brand { order: 1; }
   .hgroup.right { order: 2; margin-left: auto; }
-  #fileBtns { order: 3; }
-  #topbar .hgroup:not(.right):not(#fileBtns) { order: 4; margin-left: auto; }
-  #topbar button { padding: 6px 9px; font-size: .8em; }
+  #btnMenu { order: 3; }
+  #topbar .hgroup:not(.right):not(#fileBtns) { order: 4; }
+  #topbar button { padding: 6px 10px; font-size: .84em; min-height: 38px; }
   .brand .sub { display: none; }
+  #updateBar { bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .modal.help { max-height: 94vh; }
+  .help-steps { grid-template-columns: repeat(2, 1fr); }
+  .help-body { padding: 4px 14px 14px; }
   #toolbar { width: 50px; padding: 6px 2px; }
   #toolbar .tool { width: 46px; }
   #panel {

@@ -6,6 +6,7 @@
 
 import { doc } from '../../model/doc.js';
 import { editor } from '../editor.js';
+import { hitPx, HIT_TOUCH_LINE } from '../../util.js';
 import { t } from '../../i18n.js';
 
 let drag = null;
@@ -15,7 +16,7 @@ export const textTool = {
   id: 'text',
 
   down(ev) {
-    const hit = editor.hitTest(ev.pt, ev.type === 'touch' ? 14 : 9);
+    const hit = editor.hitTest(ev.pt, hitPx(ev, 9, HIT_TOUCH_LINE));
     if (hit && hit.kind === 'text') {
       editor.setSel([hit.id]);
       const x = doc.getText(hit.id);

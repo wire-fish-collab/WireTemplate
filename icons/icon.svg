@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#1a1a2e"/>
+  <!-- 一本の針金でつくった魚: 鼻先から背中・尾・お腹をひと筆で回り、端を小さく巻く -->
+  <path d="M138 238 C 176 168 282 156 352 250 L 418 188 C 394 232 394 282 418 326 L 352 262 C 282 354 176 342 130 278 C 112 252 128 228 150 238 C 160 243 158 256 146 255"
+        fill="none" stroke="#ffffff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="204" cy="238" r="12" fill="#6fb1ff"/>
+</svg>
