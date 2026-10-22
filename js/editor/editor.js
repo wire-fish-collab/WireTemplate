@@ -152,6 +152,7 @@ export const editor = {
       `<rect x="${fmt(1.2 * k * 3)}" y="${fmt(1.2 * k * 3)}" width="${fmt(pd.w)}" height="${fmt(pd.h)}" fill="#000" fill-opacity=".18"/>`
       + `<rect x="0" y="0" width="${fmt(pd.w)}" height="${fmt(pd.h)}" fill="#fff"/>`
       + `<rect x="${fmt(m)}" y="${fmt(m)}" width="${fmt(pd.w - m * 2)}" height="${fmt(pd.h - m * 2)}" fill="none" stroke="#9db4d6" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`;
+    this.renderUnderlay();
     v.layerContent.innerHTML = renderContent(doc, { gray: false });
 
     const ov = [];
@@ -163,6 +164,33 @@ export const editor = {
     for (const x of this.selTexts()) ov.push(ovRect(textObjLayout(x).rect, { dash: '3 2' }));
     if (this.tool && this.tool.overlay) ov.push(this.tool.overlay(k));
     v.layerOverlay.innerHTML = ov.join('');
+  },
+
+  // 下絵: <image> を1つ使い回し、画像（dataUrl）が変わったときだけ href を差し替える
+  // （毎フレーム巨大な文字列を設定し直さないため）。印刷・SVG書き出しには含めない
+  renderUnderlay() {
+    const u = doc.underlay;
+    const layer = this.view.layerUnder;
+    if (!u || !u.visible) { if (layer.firstChild) layer.textContent = ''; this._underSrc = null; return; }
+    let img = layer.firstChild;
+    if (!img) {
+      img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      img.setAttribute('preserveAspectRatio', 'none');
+      img.style.pointerEvents = 'none';
+      layer.appendChild(img);
+      this._underSrc = null;
+    }
+    if (this._underSrc !== u.dataUrl) { img.setAttribute('href', u.dataUrl); this._underSrc = u.dataUrl; }
+    img.setAttribute('x', fmt(u.x)); img.setAttribute('y', fmt(u.y));
+    img.setAttribute('width', fmt(u.w)); img.setAttribute('height', fmt(u.h));
+    img.setAttribute('opacity', fmt(u.opacity, 2));
+  },
+
+  // 動かせる（表示中で、ロックされていない）下絵の上か
+  underlayHit(pt) {
+    const u = doc.underlay;
+    if (!u || !u.visible || u.locked) return false;
+    return pt[0] >= u.x && pt[0] <= u.x + u.w && pt[1] >= u.y && pt[1] <= u.y + u.h;
   },
 
   fitPaper() {

@@ -17,6 +17,11 @@ import { setLang } from '../js/i18n.js';
 import { buildPrintPages } from '../js/print/print.js';
 import { buildSvg } from '../js/io/svgexport.js';
 import { buildDemo } from '../js/demo.js';
+import { fitCurve } from '../js/geom/fit.js';
+import { traceContours } from '../js/trace/contour.js';
+import { thinZS, skeletonPolylines } from '../js/trace/centerline.js';
+import { pathsFromBinary, traceImage } from '../js/trace/pipeline.js';
+import { normalizeUnderlay } from '../js/model/doc.js';
 
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
 
@@ -292,5 +297,120 @@ export async function runAll(report, loadFixture) {
       const rr = importSvg(svg2);
       return rr.paths.length >= d2.paths.length + 1; // +1 は用紙の枠（引出線も線として読まれる）
     })(), '');
+  });
+
+  // ── 写真 → パス（Phase 2）: 曲線当てはめ・輪郭・細線化 ──
+  const mkBin = (W, H, f) => {
+    const b = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x, y)) b[y * W + x] = 255;
+    return b;
+  };
+  await safe('fit.js: 円', () => {
+    const pts = [];
+    for (let i = 0; i < 200; i++) { const a = 2 * Math.PI * i / 200; pts.push([50 * Math.cos(a), 50 * Math.sin(a)]); }
+    const A = fitCurve(pts, { closed: true, tol: 0.25 });
+    const L = pathLength(makePath({ anchors: A, closed: true }));
+    check('半径50mmの円(200点): ベジェの長さが 314.16 の 0.5% 以内', Math.abs(L / (2 * Math.PI * 50) - 1) < 0.005, L.toFixed(3));
+    check('円のアンカーは 8個以下', A.length <= 8 && A.length >= 3, `n=${A.length}`);
+    check('継ぎ目を含め全アンカーがなめらか(折れ点なし)', A.every((a) => isSmooth(a)), JSON.stringify(A.filter((a) => !isSmooth(a)).map((a) => a.p)));
+  });
+  await safe('fit.js: 四角と開いた線', () => {
+    const sq = [], S = 100;
+    for (let i = 0; i < S; i++) sq.push([i, 0]);
+    for (let i = 0; i < S; i++) sq.push([S, i]);
+    for (let i = 0; i < S; i++) sq.push([S - i, S]);
+    for (let i = 0; i < S; i++) sq.push([0, S - i]);
+    const A = fitCurve(sq, { closed: true, tol: 0.2 });
+    const corners = [[0, 0], [S, 0], [S, S], [0, S]];
+    check('四角: アンカーは4個で四隅にある',
+      A.length === 4 && corners.every((c) => A.some((a) => Math.hypot(a.p[0] - c[0], a.p[1] - c[1]) < 1e-6)), `n=${A.length}`);
+    check('四角: 角は角のまま(なめらかでない)で、長さ 400', A.every((a) => !isSmooth(a)) && close(pathLength(makePath({ anchors: A, closed: true })), 400, 0.5));
+    // 開いた正弦波: 両端が保たれ、誤差が許容内
+    const wave = [];
+    for (let i = 0; i <= 300; i++) wave.push([i * 0.5, 10 * Math.sin(i * 0.5 / 12)]);
+    const W2 = fitCurve(wave, { closed: false, tol: 0.2 });
+    const P2 = makePath({ anchors: W2, closed: false });
+    check('開いた波線: 端点が保たれアンカーが元の点より大幅に少ない',
+      Math.hypot(W2[0].p[0], W2[0].p[1]) < 1e-9 && Math.hypot(W2[W2.length - 1].p[0] - 150, W2[W2.length - 1].p[1] - 10 * Math.sin(150 / 12)) < 1e-9 && W2.length < 30, `n=${W2.length}`);
+    const wl = pathLength(P2), ref = polylineLength(wave);
+    check('開いた波線: 長さが元の折れ線と 0.5% 以内', Math.abs(wl / ref - 1) < 0.005, `${wl.toFixed(2)} vs ${ref.toFixed(2)}`);
+  });
+  await safe('contour.js: 長方形', () => {
+    const W = 60, H = 50;
+    const bin = mkBin(W, H, (x, y) => x >= 10 && x < 30 && y >= 8 && y < 20);
+    const loops = traceContours(bin, W, H, {});
+    check('長方形は閉ループ1本', loops.length === 1, `n=${loops.length}`);
+    const l = loops[0];
+    check('閉ループ（先頭=末尾）で頂点は4つ', l && l.length === 5 && l[0][0] === l[4][0] && l[0][1] === l[4][1], l && l.length);
+    check('周長 = 2(20+12) = 64', l && close(polylineLength(l), 64, 1e-9), l && polylineLength(l));
+    // 穴あき: 外周と穴の2本
+    const ring = mkBin(W, H, (x, y) => x >= 5 && x < 45 && y >= 5 && y < 40 && !(x >= 15 && x < 35 && y >= 15 && y < 30));
+    check('穴のある形は 外周 + 穴 の2本', traceContours(ring, W, H, {}).length === 2);
+    // 階段状の斜め縁もなめらかな少数の頂点に
+    const tri = mkBin(80, 80, (x, y) => y > x * 0.5 + 5 && y < 70 && x < 70);
+    const tl = traceContours(tri, 80, 80, { epsilonArea: 4 });
+    check('斜めの縁は単純化で頂点が少なくなる', tl.length === 1 && tl[0].length <= 12, tl[0] && tl[0].length);
+  });
+  await safe('centerline.js: 細線化', () => {
+    const W = 120, H = 80;
+    const line = mkBin(W, H, (x, y) => x >= 10 && x < 90 && y >= 18 && y < 23);
+    const pl = skeletonPolylines(thinZS(line, W, H), W, H, {});
+    check('太い線(幅5px・長さ80px)は開いた折れ線1本', pl.length === 1 && !pl[0].closed, `n=${pl.length}`);
+    const len = (pts) => { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return s; };
+    check('その長さは約 76〜80px（両端の丸まり分だけ短い）', pl[0] && len(pl[0].pts) > 70 && len(pl[0].pts) < 82, pl[0] && len(pl[0].pts).toFixed(1));
+    const ring = mkBin(W, H, (x, y) => { const r = Math.hypot(x - 60, y - 40); return r <= 25 && r >= 19; });
+    const rp = pathsFromBinary(ring, W, H, { mode: 'centerline', minLenPx: 8 });
+    check('太い輪の中心線は閉じたパス1本', rp.length === 1 && rp[0].closed, `n=${rp.length} closed=${rp[0] && rp[0].closed}`);
+    check('その長さは輪の中心の円周 2π·22 ≈ 138px 前後', rp[0] && close(rp[0].length, 138, 8), rp[0] && rp[0].length.toFixed(1));
+    // 十字: 線が通り抜けて2本
+    const cross = mkBin(W, H, (x, y) => (Math.abs(x - 60) <= 2 && y >= 10 && y < 70) || (Math.abs(y - 40) <= 2 && x >= 20 && x < 100));
+    const cp = skeletonPolylines(thinZS(cross, W, H), W, H, {});
+    check('十字は2本の線（交点で途切れない）', cp.length === 2, `n=${cp.length}`);
+    // 短いヒゲ（スパー）は消える
+    const spur = mkBin(W, H, (x, y) => (y >= 38 && y < 43 && x >= 10 && x < 110) || (x >= 59 && x < 62 && y >= 33 && y < 38));
+    const sp = skeletonPolylines(thinZS(spur, W, H), W, H, { spurPx: 8 });
+    check('短い枝(5px)は取り除かれて1本になる', sp.length === 1, `n=${sp.length}`);
+  });
+  await safe('pipeline: 画像 → パス', () => {
+    const W = 100, H = 80, data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const dark = Math.hypot(x - 50, y - 40) < 25;
+      const v = dark ? 20 : 235, o = (y * W + x) * 4;
+      data[o] = data[o + 1] = data[o + 2] = v; data[o + 3] = 255;
+    }
+    const r = traceImage({ data, width: W, height: H }, { mode: 'outline', threshold: 128, smooth: 5, minLenPx: 8 });
+    check('黒い円板の輪郭は閉じたパス1本', r.paths.length === 1 && r.paths[0].closed, `n=${r.paths.length}`);
+    const L = pathLength(makePath({ anchors: r.paths[0].anchors, closed: true }));
+    check('その長さは円周 2π·25 ≈ 157px に近い(3%以内)', Math.abs(L / (2 * Math.PI * 25) - 1) < 0.03, L.toFixed(1));
+    check('アンカーは少数(12個以下)', r.paths[0].anchors.length <= 12, r.paths[0].anchors.length);
+    const inv = traceImage({ data, width: W, height: H }, { mode: 'outline', invert: true, smooth: 5, minLenPx: 8 });
+    check('明暗反転では地の側が領域になる(円の外周と画像の縁)', inv.paths.length >= 1);
+  });
+
+  // ── 下絵（underlay）──
+  await safe('下絵: 正規化と Undo/Redo', () => {
+    check('不正な下絵は null', normalizeUnderlay(null) === null && normalizeUnderlay({ dataUrl: 'x', w: 1, h: 1 }) === null && normalizeUnderlay({ dataUrl: 'data:image/jpeg;base64,AA', w: 0, h: 1 }) === null);
+    const u = normalizeUnderlay({ dataUrl: 'data:image/jpeg;base64,AAAA', x: 5, y: 6, w: 100, h: 50, opacity: 5 });
+    check('補完: 濃さは 1 以下に丸め、既定は表示・ロック', u && u.opacity === 1 && u.visible === true && u.locked === true);
+    const d = new Doc();
+    d.addPath(circlePath(0, 0, 10));
+    d.commit();
+    d.state.underlay = u;
+    d.addPath(circlePath(30, 0, 5));
+    d.commit();
+    d.underlay.x = 40;
+    d.commit();
+    check('下絵つきで commit できる', d.canUndo && d.underlay.x === 40);
+    d.undo();
+    check('undo で下絵の移動だけが戻る(画像は保持)', d.underlay && d.underlay.x === 5 && d.underlay.dataUrl === u.dataUrl && d.paths.length === 2);
+    d.undo();
+    check('さらに undo で下絵ごと消える（パス追加と同じ1操作）', d.underlay === null && d.paths.length === 1);
+    d.redo(); d.redo();
+    check('redo で下絵が戻る', d.underlay && d.underlay.x === 40 && d.underlay.dataUrl === u.dataUrl);
+    const d2 = new Doc();
+    d2.load(JSON.parse(JSON.stringify(d.state)));
+    check('JSON を経由して読み込んでも下絵が残る', d2.underlay && d2.underlay.w === 100);
+    check('SVG書き出しに下絵は含まれない', !/<image/.test(buildSvg(d)) && !/data:image/.test(buildSvg(d)));
+    check('印刷ページに下絵は含まれない', !/<image/.test(buildPrintPages(d).pages.join('')));
   });
 }

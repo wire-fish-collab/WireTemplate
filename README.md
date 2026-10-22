@@ -10,7 +10,7 @@
 - 日本語 / 英語の切り替え（ヘッダーのボタン。初期値はブラウザの言語）
 - 画面・印刷・SVG書き出しは同じ座標（1ユニット = 1mm）なので、印刷はそのまま原寸
 
-> 現在は Phase 1（描く・読む・注記・印刷）。写真からの変換（Phase 2）、PWA 化・公開（Phase 3）はこれから。
+> 現在は Phase 2（描く・読む・注記・印刷 + 写真からのパス変換・下絵）。PWA 化・公開（Phase 3）はこれから。
 
 ## 起動
 
@@ -28,6 +28,7 @@ ES modules を使うので `file://` 直開きでは動きません（何らか�
 |---|---|
 | `/?demo` | サンプル型紙（針金の魚: 4本・太さ違い・タイトル付き）を読み込む。自動保存は使わない |
 | `/?demo=print` | サンプルを読み込み、そのまま印刷プレビューを開く（スクリーンショット確認用） |
+| `/?demo=photo` | 生成したテスト画像（魚のシルエット・目・渦巻き）で写真変換ダイアログを開く。`&mode=centerline`（中心線）、`&thr=100`（しきい値）、`&invert=1`（反転）も指定可 |
 | `/test/test.html` | ブラウザ内テスト（弧長・SVG読込・単位・規格・整列・印刷ページ。PASS/FAIL 一覧） |
 
 node でテストする場合（DOM 非依存部分 + 簡易 DOMParser で SVG 読込も検証）:
@@ -66,6 +67,19 @@ node test/run.mjs
 - 複合パスはサブパスごとに別のパス（針金1本ずつ）に分割。線幅（属性・style 属性・`<style>` のクラス・継承・transform の拡大率）は「線の太さ」になり、線が無い図形は 1.2mm
 - 単位: ルートの `width/height` が mm/cm/in/pt/pc ならその寸法から、px・単位なしなら **Illustrator 製（コメントや名前空間で判定）は 72dpi、それ以外は 96dpi** と推定。読込ダイアログで 72/96dpi・倍率(%)・「用紙に収める」を選べる。Illustrator からは「SVG書き出し」で渡してください（.ai 直読みは未対応）
 
+### 写真からパスへ（Phase 2）
+
+ヘッダーの「写真」ボタン、またはキャンバスへの写真（JPEG / PNG / WebP。HEIC はブラウザが開ける場合のみ）のドラッグ&ドロップで変換ダイアログが開きます。
+読み込んだ写真は長辺 800px に縮小して処理し（元の写真は端末の外に出ません）、設定を動かすと約 150ms 後にプレビューが更新されます（処理は Web Worker で行い、重いときは小さなスピナーが出ます）。
+
+- **輪郭**: しきい値で白黒にし、領域の境界を閉じた線に（クラック追跡 + Visvalingam–Whyatt 単純化）。「似顔絵」モードは顔の特徴（眉・目・唇）を残す二値化
+- **中心線**: 白黒にしてから Zhang–Suen 細線化 → 分岐点・端点で切った折れ線に。短いヒゲは除去、十字・T字では線が通り抜けるよう連結、近い端点どうしは連結。手描きの線画向け
+- どちらも最後に **Schneider 法のベジェ当てはめ**（`js/geom/fit.js`）でなめらかな曲線にします。鋭い角は角のまま残り、閉じた形は継ぎ目が折れません
+- スライダー: しきい値 / 明暗反転 / なめらかさ（大きいほど少ないアンカー）/ 小さな欠片を除く（mm）。出力の横幅（mm・縦横比維持。既定は余白内の幅の 80%）と針金の太さ（既定 1.2mm）
+- 「白黒化した結果を重ねる」で二値化の様子を確認できます。パスが約 300 本を超えると警告が出ます（「小さな欠片を除く」を上げてください。そのまま追加もできます）
+- 「パスにする」で用紙の中央に追加します（1回の操作として元に戻せます。記号は続きの A, B, C… ）。長いパスから順に記号が付きます
+- **下絵**: 「下絵として残す」にチェックするか、「下絵としてのみ使う」で、写真を薄く敷いてペンでなぞれます。下絵は **画面だけ** に出て、印刷・SVG書き出しには含まれません。右パネルの「下絵」で濃さ・表示・横幅（mm）・「移動・サイズ変更を許可」（許可中は選択ツールでドラッグして動かせる）・取り除くを操作します。下絵はプロジェクト JSON に保存されます（自動保存では、約 3MB を超える場合や容量が足りない場合は下絵だけ外して一度お知らせします）
+
 ### 印刷 / PDF
 
 「印刷 / PDF」→ プレビュー → 「印刷する」。
@@ -76,7 +90,7 @@ node test/run.mjs
 
 ### 保存
 
-- 作業中は localStorage に自動保存し、次回起動時に復元
+- 作業中は localStorage に自動保存し（下絵の写真は大きいと自動保存から外れます）、次回起動時に復元
 - 「保存」＝プロジェクト JSON をダウンロード、「開く」＝読み込み。「SVG書出」＝mm 単位の SVG（注記・タイトル込み）
 - 作者名と URL は次回の新規ドキュメントのために記憶
 
@@ -90,7 +104,9 @@ js/i18n.js                  t('key')・言語切替  / js/locales/ja.js en.js（
 js/util.js                  エスケープ・localStorage ラッパー・テキスト幅の概算 ほか
 js/demo.js                  サンプル型紙（魚）
 js/geom/   bezier.js（点・分割・弧長・tight bbox・最近点）  affine.js（行列・transform 解析）
-           gauge.js（番手 / AWG）  pack.js（棚詰め・整列・等間隔）
+           gauge.js（番手 / AWG）  pack.js（棚詰め・整列・等間隔）  fit.js（点列 → ベジェ当てはめ, Schneider 法）
+js/trace/  threshold.js（二値化）  contour.js（輪郭ループ）  centerline.js（細線化・骨格）
+           pipeline.js（写真 → パス）  worker.js / runner.js（Web Worker 実行・同期フォールバック）
 js/model/  path.js（アンカー構造・長さ・bbox・分割・変換）  doc.js（状態・用紙・Undo/Redo）
 js/annot/  labels.js（記号・長さ・太さ・引出線）  titleblock.js  summary.js
 js/render/ render.js        内容の SVG 文字列（画面・印刷・書出で共通）
@@ -98,7 +114,7 @@ js/io/     pathd.js（path d・図形の解析）  svgimport.js  svgexport.js  p
 js/editor/ view.js（パン/ズーム/ポインター）  editor.js（選択・描画・当たり判定）  ops.js  overlay.js
            tools/select.js direct.js pen.js text.js
 js/print/  print.js         印刷ページ（1枚 / 分割・トンボ・100mmバー）とプレビュー
-js/ui/     chrome.js panel.js importdialog.js files.js icons.js toast.js
+js/ui/     chrome.js panel.js importdialog.js photodialog.js files.js icons.js toast.js
 test/      test.html  run.mjs  cases.js  xmlshim.mjs  fixtures/*.svg
 ```
 
@@ -108,7 +124,9 @@ test/      test.html  run.mjs  cases.js  xmlshim.mjs  fixtures/*.svg
 - ダイレクト選択で「線をドラッグして形を変える」操作は未対応（線の上のドラッグはパス全体の移動）
 - 端の余長は全パス共通の値
 - 印刷の原寸精度はブラウザ・OS・プリンターの設定に依存（100mm バーで確認してください）
-- .ai / PDF の直接読み込み、写真からのパス変換、PWA 化・公開は今後のフェーズ
+- 写真変換は作業画像が 800px のため、細かい模様は粗くなります。写真の種類によってはしきい値・反転・なめらかさの調整が必要です（中心線は線画向けで、太い面は骨格に細られます）
+- 下絵の画像は長辺 1600px の JPEG に縮小して保存します。元の画像データは保持しません
+- .ai / PDF の直接読み込み、PWA 化・公開は今後のフェーズ
 
 ---
 
@@ -133,7 +151,7 @@ python3 serve.py        # → http://localhost:8933/   (other port: python3 serv
 
 An ES-module-capable static server is required (opening `index.html` via `file://` will not work).
 
-Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the print preview of the sample),
+Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the print preview of the sample), `/?demo=photo` (photo dialog with a generated test image; add `&mode=centerline`),
 `/test/test.html` (in-browser tests). `node test/run.mjs` runs the same tests in node.
 
 ## Usage
@@ -145,11 +163,16 @@ Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the prin
 - Pan/zoom: wheel zoom, Space-drag or middle-drag pan, pinch and two-finger pan on touch. Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo.
 - **Labels**: length is the exact Bezier arc length (+ optional end allowance), gauge is the nearest of Japanese #, AWG or mm only. The summary table can be printed on the sheet.
 - **SVG import**: path / rect / circle / ellipse / line / polyline / polygon / simple `<use>`, nested groups and transforms baked in, compound paths split into one wire each, stroke width read as wire diameter. Units come from mm/in/pt sizes if present, otherwise 72 dpi for Illustrator files and 96 dpi for others (changeable in the import dialog).
+- **Photo to paths**: the header "Photo" button (or dropping a JPEG / PNG / WebP — HEIC only where the browser can open it) opens a conversion dialog. The photo is downscaled to 800 px on the long edge and processed locally in a Web Worker with a live, debounced preview.
+  - *Outline*: threshold to black/white (standard or portrait mode), crack-following closed loops, Visvalingam–Whyatt simplification. *Centerline*: Zhang–Suen thinning, skeleton traced into polylines split at junctions/endpoints, short spurs removed, collinear pieces joined through crossings, nearby endpoints joined — for hand-drawn line art.
+  - Both end with Schneider's Bezier curve fitting (`js/geom/fit.js`): sharp corners stay corners and closed loops have no seam kink.
+  - Controls: threshold, invert, smoothness, remove small pieces (mm), output width (mm, aspect kept; default 80 % of the printable width), wire diameter (default 1.2 mm). A warning appears above ~300 paths. "Create paths" adds them centered on the paper as one undoable step.
+  - **Underlay**: "Keep the photo as an underlay" or "Use as underlay only" places the photo faintly behind the paths for tracing with the pen. It is shown on screen only (never printed or exported to SVG) and saved in the project JSON; the side panel has opacity, show/hide, width (mm), "Allow move / resize" (then drag it with the Select tool) and remove. Autosave leaves a large underlay (> ~3 MB) out and tells you once.
 - **Print**: one page if everything fits on the paper, otherwise tiles with crop marks, overlap lines and "row-col" page numbers. Every page has a 100 mm bar: print at **100% / Actual size** (turn off "Fit to page") and measure the bar with a ruler.
 
 ## Known limitations
 
-Text cannot be rotated; dragging a line in Points mode moves the whole path rather than reshaping the curve; the end allowance is global; `.ai` / PDF import, photo-to-path conversion and PWA/publishing are planned for later phases.
+Text cannot be rotated; dragging a line in Points mode moves the whole path rather than reshaping the curve; the end allowance is global; photo conversion works on an 800 px working image, and Centerline is meant for line art (thick areas are reduced to skeletons); the underlay is stored as a ≤1600 px JPEG; `.ai` / PDF import and PWA/publishing are planned for later phases.
 
 ## License
 

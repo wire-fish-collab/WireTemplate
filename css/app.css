@@ -189,6 +189,25 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .modal-actions button:hover { background: var(--bg); }
 .modal-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 
+/* ── 写真 → パス 変換ダイアログ ── */
+.modal.wide { width: min(1080px, 96vw); }
+.rng { width: 100%; accent-color: var(--accent); }
+.row .rng { width: 120px; }
+.ph-preview { position: relative; display: flex; align-items: center; justify-content: center; min-height: 320px; overflow: hidden; }
+#phStage { position: relative; background: #fff; box-shadow: 0 1px 8px rgba(0,0,0,.25); flex: none; }
+#phCanvas, .imp-preview #phSvg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.ph-toggle {
+  position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px;
+  background: rgba(255,255,255,.92); border: 1px solid var(--line2); border-radius: 8px; padding: 5px 9px; font-size: .84em;
+}
+.ph-spin { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 1px 6px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; }
+.spinner { width: 18px; height: 18px; border: 3px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ph-side { width: 330px; }
+.ph-side .col { margin: 10px 0 4px; }
+.ph-side .wide { margin: 0 0 4px; }
+.modal-actions button:disabled { opacity: .45; cursor: default; }
+
 /* ── 印刷プレビュー / 印刷 ── */
 #printOverlay { display: none; position: fixed; inset: 0; z-index: 350; background: #8a93a0; flex-direction: column; }
 body.preview-open #printOverlay { display: flex; }
@@ -252,6 +271,8 @@ body.preview-open #printOverlay { display: flex; }
   .modal-body { flex-direction: column; }
   .imp-preview { min-height: 200px; height: 34vh; flex: none; border-right: none; border-bottom: 1px solid var(--line); }
   .imp-side { width: 100%; }
+  .ph-side { width: 100%; }
+  .ph-preview { min-height: 200px; height: 38vh; }
   :root { --touch: 44px; }
   .agroup button { min-height: 38px; }
 }

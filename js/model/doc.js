@@ -2,9 +2,13 @@
 //
 // 状態は1つの JSON 化可能なオブジェクト doc.state にまとめる:
 //   page     用紙設定 { size, orient, margin }
+//   underlay 下絵の写真 null | { dataUrl, x, y, w, h(mm), opacity, visible, locked }。
+//            画面にだけ出し、印刷・SVG書き出しには含めない
 //   paths    パス一覧（path.js 参照）  texts  自由テキスト一覧
 //   title    タイトルブロック { title, author, url, desc, x, y }（x,y が null なら既定位置）
 //   settings 注記・印刷の設定   summary  一覧表の位置 { x, y }
+//
+// （下絵の dataUrl は大きいので、履歴のスナップショットでは参照トークンに置き換えて保持する）
 //
 // 編集中は state を直接書き換えて notify('change') で再描画し、操作が確定した時点で
 // commit() する。commit は JSON スナップショットを履歴に積む（Undo/Redo はこのスナップショットを
@@ -35,7 +39,21 @@ export function defaultState() {
       annotSize: 4, showSummary: false, printGray: true,
     },
     summary: { x: null, y: null },
+    underlay: null,
     seq: 1,
+  };
+}
+
+// 下絵の補完。不正なら null
+export function normalizeUnderlay(u) {
+  if (!u || typeof u.dataUrl !== 'string' || !u.dataUrl.startsWith('data:image/')) return null;
+  const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+  const w = num(u.w, 0), h = num(u.h, 0);
+  if (!(w > 0 && h > 0)) return null;
+  return {
+    dataUrl: u.dataUrl, x: num(u.x, 0), y: num(u.y, 0), w, h,
+    opacity: Math.max(0.05, Math.min(1, num(u.opacity, 0.5))),
+    visible: u.visible !== false, locked: u.locked !== false,
   };
 }
 
@@ -58,11 +76,13 @@ export function normalizeState(o) {
   s.texts = (o.texts || []).map((x) => ({
     id: x.id, text: x.text || '', x: x.x || 0, y: x.y || 0, size: x.size > 0 ? x.size : 5, color: x.color || '#111111',
   }));
+  s.underlay = normalizeUnderlay(o.underlay);
   s.seq = Math.max(o.seq || 1, 1 + s.paths.length + s.texts.length);
   return s;
 }
 
 const HISTORY_MAX = 100;
+const IMG_TOKEN = '@@img:';
 
 class Doc {
   constructor() {
@@ -70,6 +90,7 @@ class Doc {
     this.listeners = new Set();
     this.stack = [];
     this.idx = -1;
+    this._imgs = [];   // 履歴で共有する下絵画像（dataUrl）の一覧
     this._resetHistory();
   }
 
@@ -80,6 +101,7 @@ class Doc {
   get title() { return this.state.title; }
   get settings() { return this.state.settings; }
   get summary() { return this.state.summary; }
+  get underlay() { return this.state.underlay; }
 
   subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   // reason: 'change'（描画のみ） | 'commit' | 'load' | 'undo' | 'redo'
@@ -107,7 +129,22 @@ class Doc {
   }
 
   // ── 履歴 ──
-  _snap() { return JSON.stringify(this.state); }
+  _snap() {
+    const u = this.state.underlay;
+    if (!u || !u.dataUrl) return JSON.stringify(this.state);
+    let i = this._imgs.indexOf(u.dataUrl);
+    if (i < 0) i = this._imgs.push(u.dataUrl) - 1;
+    return JSON.stringify({ ...this.state, underlay: { ...u, dataUrl: IMG_TOKEN + i } });
+  }
+  _parse(snap) {
+    const o = JSON.parse(snap);
+    const u = o.underlay;
+    if (u && typeof u.dataUrl === 'string' && u.dataUrl.startsWith(IMG_TOKEN)) {
+      u.dataUrl = this._imgs[+u.dataUrl.slice(IMG_TOKEN.length)] || '';
+      if (!u.dataUrl) o.underlay = null;
+    }
+    return o;
+  }
   _resetHistory() { this.stack = [this._snap()]; this.idx = 0; }
 
   commit() {
@@ -121,7 +158,7 @@ class Doc {
     return true;
   }
   revert() { // 確定前の変更を捨てる
-    this.state = JSON.parse(this.stack[this.idx]);
+    this.state = this._parse(this.stack[this.idx]);
     this.notify('change');
   }
   get canUndo() { return this.idx > 0; }
@@ -129,14 +166,14 @@ class Doc {
   undo() {
     if (!this.canUndo) return false;
     this.idx--;
-    this.state = JSON.parse(this.stack[this.idx]);
+    this.state = this._parse(this.stack[this.idx]);
     this.notify('undo');
     return true;
   }
   redo() {
     if (!this.canRedo) return false;
     this.idx++;
-    this.state = JSON.parse(this.stack[this.idx]);
+    this.state = this._parse(this.stack[this.idx]);
     this.notify('redo');
     return true;
   }
@@ -144,6 +181,7 @@ class Doc {
   // 丸ごと置き換え（履歴は初期化）
   load(obj) {
     this.state = normalizeState(obj);
+    this._imgs = [];
     this._resetHistory();
     this.notify('load');
   }

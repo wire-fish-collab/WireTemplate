@@ -20,6 +20,7 @@
       <button id="btnOpen" data-i18n="file.open"></button>
       <button id="btnSave" data-i18n="file.save"></button>
       <button id="btnImport" data-i18n="file.import"></button>
+      <button id="btnPhoto" data-i18n="file.photo" data-i18n-title="tip.photo"></button>
       <button id="btnExport" data-i18n="file.export"></button>
     </div>
     <div class="hgroup">
@@ -113,6 +114,16 @@
           </div>
         </details>
 
+        <details class="psec" id="underSec" open hidden>
+          <summary data-i18n="under.title"></summary>
+          <label class="row"><span data-i18n="under.opacity"></span><input id="inUnderOpacity" type="range" min="5" max="100" step="5" class="rng"></label>
+          <label class="row chk"><input id="inUnderVisible" type="checkbox"><span data-i18n="under.visible"></span></label>
+          <label class="row chk"><input id="inUnderUnlock" type="checkbox"><span data-i18n="under.unlock"></span></label>
+          <label class="row"><span data-i18n="under.width"></span><span class="inl"><input id="inUnderW" type="number" step="1" min="5" max="3000" inputmode="decimal"> mm</span></label>
+          <p class="hint" data-i18n="under.hint"></p>
+          <button id="btnUnderRemove" class="wide" data-i18n="under.remove"></button>
+        </details>
+
         <details class="psec" open>
           <summary data-i18n="page.title"></summary>
           <label class="row"><span data-i18n="page.size"></span><select id="inPaper"></select></label>
@@ -153,6 +164,7 @@
 
 <input type="file" id="fileProject" accept=".json,application/json" hidden>
 <input type="file" id="fileSvg" accept=".svg,image/svg+xml" multiple hidden>
+<input type="file" id="filePhoto" accept="image/*,.heic,.heif" hidden>
 <div id="toast" role="status"></div>
 
 <!-- ═══ SVG 読み込みダイアログ ═══ -->
@@ -171,6 +183,41 @@
         <label class="row chk"><input id="impFit" type="checkbox"><span data-i18n="imp.fit"></span></label>
         <div id="impResult" class="info"></div>
         <div class="modal-actions"><button id="impCancel" data-i18n="common.cancel"></button><button id="impOk" class="primary" data-i18n="imp.ok"></button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 写真 → パス 変換ダイアログ ═══ -->
+<div id="photoModal" class="modal-overlay">
+  <div class="modal wide">
+    <div class="modal-head"><h2 data-i18n="ph.title"></h2><button id="phClose" class="modal-x" data-i18n-title="common.close">×</button></div>
+    <div class="modal-body">
+      <div class="imp-preview ph-preview" id="phWrap">
+        <div id="phStage">
+          <canvas id="phCanvas"></canvas>
+          <svg id="phSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+        </div>
+        <div id="phSpin" class="ph-spin" hidden><span class="spinner"></span></div>
+        <label class="ph-toggle"><input id="phShowBin" type="checkbox"><span data-i18n="ph.showBin"></span></label>
+      </div>
+      <div class="imp-side ph-side">
+        <p class="row"><span data-i18n="imp.file"></span><b id="phName"></b></p>
+        <h3 data-i18n="ph.mode"></h3>
+        <label class="radio"><input type="radio" name="phMode" value="outline" checked><span data-i18n="ph.mode.outline"></span></label>
+        <label class="radio"><input type="radio" name="phMode" value="centerline"><span data-i18n="ph.mode.center"></span></label>
+        <label class="col"><span><span data-i18n="ph.threshold"></span> <b id="phThrVal"></b></span><input id="phThr" type="range" min="0" max="255" step="1" class="rng"></label>
+        <label class="row chk"><input id="phInvert" type="checkbox"><span data-i18n="ph.invert"></span></label>
+        <label class="row" id="phFaceRow"><span data-i18n="ph.face"></span>
+          <select id="phFace"><option value="standard" data-i18n="ph.face.standard"></option><option value="face" data-i18n="ph.face.face"></option></select></label>
+        <label class="col"><span><span data-i18n="ph.smooth"></span> <b id="phSmoothVal"></b></span><input id="phSmooth" type="range" min="0" max="10" step="1" class="rng"></label>
+        <label class="col"><span><span data-i18n="ph.minlen"></span> <b id="phMinVal"></b></span><input id="phMin" type="range" min="0" max="30" step="0.5" class="rng"></label>
+        <label class="row"><span data-i18n="ph.width"></span><span class="inl"><input id="phWidth" type="number" step="5" min="10" max="3000" inputmode="decimal"> mm</span></label>
+        <label class="row"><span data-i18n="ph.stroke"></span><span class="inl"><input id="phStroke" type="number" step="0.05" min="0.05" max="20" inputmode="decimal"> mm</span></label>
+        <label class="row chk"><input id="phKeep" type="checkbox"><span data-i18n="ph.keep"></span></label>
+        <div id="phInfo" class="info"></div>
+        <button id="phUnderOnly" class="wide" data-i18n="ph.underOnly" data-i18n-title="ph.underOnly.tip"></button>
+        <div class="modal-actions"><button id="phCancel" data-i18n="common.cancel"></button><button id="phOk" class="primary" data-i18n="ph.ok"></button></div>
       </div>
     </div>
   </div>

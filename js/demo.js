@@ -36,3 +36,50 @@ export function buildDemo(doc) {
   };
   doc.load(s);
 }
+
+// ?demo=photo 用のテスト画像（canvas）: 暗い魚のシルエット（目は白抜き）と、線で描いた渦巻き
+export function makeDemoPhoto() {
+  const c = document.createElement('canvas');
+  c.width = 960; c.height = 640;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4efe6';
+  g.fillRect(0, 0, c.width, c.height);
+  // 魚: 胴体 + 尾 + 背びれ
+  g.fillStyle = '#222';
+  g.beginPath();
+  g.moveTo(90, 250);
+  g.bezierCurveTo(190, 120, 420, 110, 560, 250);
+  g.bezierCurveTo(430, 400, 200, 400, 90, 250);
+  g.fill();
+  g.beginPath();
+  g.moveTo(540, 250); g.lineTo(700, 140); g.quadraticCurveTo(660, 250, 700, 360); g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(250, 150); g.quadraticCurveTo(320, 60, 400, 140); g.closePath();
+  g.fill();
+  // 目（白抜き + 瞳）
+  g.fillStyle = '#f4efe6';
+  g.beginPath(); g.arc(180, 225, 26, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#222';
+  g.beginPath(); g.arc(186, 227, 11, 0, Math.PI * 2); g.fill();
+  // 渦巻き（線画）
+  g.strokeStyle = '#222';
+  g.lineWidth = 7;
+  g.lineCap = 'round';
+  g.beginPath();
+  const cx = 480, cy = 500;
+  for (let i = 0; i <= 420; i++) {
+    const a = i * 0.045, r = 6 + a * 7.2;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  // 波線
+  g.beginPath();
+  for (let x = 40; x <= 300; x += 4) {
+    const y = 540 + Math.sin(x / 22) * 22;
+    if (x === 40) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.stroke();
+  return c;
+}

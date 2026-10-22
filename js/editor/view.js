@@ -32,9 +32,10 @@ export class View {
     this.world = document.createElementNS(SVGNS, 'g');
     this.world.setAttribute('id', 'world');
     this.layerPaper = document.createElementNS(SVGNS, 'g');
+    this.layerUnder = document.createElementNS(SVGNS, 'g');   // 下絵の写真（編集画面だけ）
     this.layerContent = document.createElementNS(SVGNS, 'g');
     this.layerOverlay = document.createElementNS(SVGNS, 'g');
-    this.world.append(this.layerPaper, this.layerContent, this.layerOverlay);
+    this.world.append(this.layerPaper, this.layerUnder, this.layerContent, this.layerOverlay);
     svg.appendChild(this.world);
     this.onTransform = null;
 

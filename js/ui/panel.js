@@ -9,7 +9,7 @@ import { editor } from '../editor/editor.js';
 import { gaugeText, wireLength, summaryData } from '../annot/labels.js';
 import { savePrefs } from '../io/project.js';
 import { t, applyI18n } from '../i18n.js';
-import { esc, fmt } from '../util.js';
+import { esc, fmt, clamp } from '../util.js';
 import { textState } from '../editor/tools/text.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,6 +68,18 @@ export function initPanel() {
   bindInput('inGray', (v) => { doc.settings.printGray = v; });
   bindInput('inShowSummary', (v) => { doc.settings.showSummary = v; });
 
+  // ── 下絵（写真）──
+  bindInput('inUnderOpacity', (v) => { const u = doc.underlay; if (u) u.opacity = clamp(parseFloat(v) / 100 || 0.5, 0.05, 1); });
+  bindInput('inUnderVisible', (v) => { const u = doc.underlay; if (u) u.visible = v; });
+  bindInput('inUnderUnlock', (v) => { const u = doc.underlay; if (u) u.locked = !v; });
+  bindInput('inUnderW', (v) => {
+    const u = doc.underlay, n = parseFloat(v);
+    if (!u || !(n >= 5 && n <= 3000)) return;
+    const cx = u.x + u.w / 2, cy = u.y + u.h / 2, k = n / u.w;   // 縦横比を保ち、中心を動かさない
+    u.w = n; u.h *= k; u.x = cx - u.w / 2; u.y = cy - u.h / 2;
+  });
+  $('btnUnderRemove').addEventListener('click', () => { doc.state.underlay = null; doc.commit(); });
+
   // ── タイトルブロック ──
   bindInput('inTitle', (v) => { doc.title.title = v; });
   bindInput('inAuthor', (v) => { doc.title.author = v; savePrefs({ author: v }); });
@@ -124,6 +136,13 @@ export function refresh() {
     setVal($('inTextBody'), xs.length === 1 ? xs[0].text : '');
     setVal($('inTextSize'), sameOrBlank(xs.map((x) => x.size)));
     setVal($('inTextColor'), xs[0].color);
+  }
+  const un = doc.underlay;
+  $('underSec').hidden = !un;
+  if (un) {
+    setVal($('inUnderOpacity'), Math.round(un.opacity * 100));
+    setVal($('inUnderVisible'), un.visible); setVal($('inUnderUnlock'), !un.locked);
+    setVal($('inUnderW'), Math.round(un.w * 10) / 10);
   }
   const pg = doc.page, st = doc.settings;
   setVal($('inPaper'), pg.size); setVal($('inOrient'), pg.orient); setVal($('inMargin'), pg.margin);

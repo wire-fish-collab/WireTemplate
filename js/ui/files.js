@@ -1,10 +1,11 @@
-// files.js — ファイル操作（新規・開く・保存・SVG読み込み/書き出し・印刷）とドラッグ&ドロップ
+// files.js — ファイル操作（新規・開く・保存・SVG/写真の読み込み・書き出し・印刷）とドラッグ&ドロップ
 
 import { doc } from '../model/doc.js';
 import { editor } from '../editor/editor.js';
 import { downloadProject, loadProjectFile, applyPrefsToDoc } from '../io/project.js';
 import { buildSvg } from '../io/svgexport.js';
 import { importSvgFiles } from './importdialog.js';
+import { openPhotoDialog } from './photodialog.js';
 import { openPrintPreview, closePrintPreview } from '../print/print.js';
 import { downloadBlob, safeFileName } from '../util.js';
 import { toast } from './toast.js';
@@ -19,11 +20,15 @@ async function openProject(file) {
   } catch (e) { toast(t('file.badproject')); }
 }
 
+const isPhoto = (f) => (/^image\//.test(f.type) && f.type !== 'image/svg+xml') || /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(f.name);
+
 async function handleFiles(files) {
   const list = [...files];
   const proj = list.find((f) => /\.json$/i.test(f.name));
   const svgs = list.filter((f) => /\.svg$/i.test(f.name) || f.type === 'image/svg+xml');
+  const photo = list.find(isPhoto);
   if (svgs.length) await importSvgFiles(svgs);
+  else if (photo) await openPhotoDialog(photo);
   else if (proj) await openProject(proj);
   else toast(t('file.unsupported'));
 }
@@ -41,6 +46,8 @@ export function initFiles() {
   $('btnSave').addEventListener('click', () => downloadProject());
   $('btnImport').addEventListener('click', () => $('fileSvg').click());
   $('fileSvg').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) importSvgFiles(fs); });
+  $('btnPhoto').addEventListener('click', () => $('filePhoto').click());
+  $('filePhoto').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openPhotoDialog(f); });
   $('btnExport').addEventListener('click', () => {
     const blob = new Blob([buildSvg(doc)], { type: 'image/svg+xml' });
     downloadBlob(blob, safeFileName(doc.title.title) + '.svg');

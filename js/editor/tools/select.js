@@ -135,7 +135,13 @@ export const selectTool = {
       drag = { kind: 'move', start: ev.pt, orig: snapshot(editor.sel), sx: ev.sx, sy: ev.sy, moved: false };
       return;
     }
-    // 3) 空き → マーキー
+    // 3) 空き → ロックされていない下絵の上ならその移動、そうでなければマーキー
+    if (editor.underlayHit(ev.pt)) {
+      if (!ev.shift) editor.clearSel();
+      const u = doc.underlay;
+      drag = { kind: 'underlay', start: ev.pt, o: [u.x, u.y], sx: ev.sx, sy: ev.sy, moved: false };
+      return;
+    }
     const base = new Set(editor.sel);
     if (!ev.shift) editor.clearSel();
     drag = { kind: 'marquee', start: ev.pt, base, additive: ev.shift, sx: ev.sx, sy: ev.sy, moved: false };
@@ -175,6 +181,9 @@ export const selectTool = {
         applyMatrix(d.orig, rotate(a, d.c[0], d.c[1]), false);
         break;
       }
+      case 'underlay':
+        doc.underlay.x = d.o[0] + ev.pt[0] - d.start[0]; doc.underlay.y = d.o[1] + ev.pt[1] - d.start[1];
+        break;
       case 'annot': {
         const p = doc.getPath(d.pid);
         p.annot.dx = d.o.dx + ev.pt[0] - d.start[0];
@@ -227,7 +236,7 @@ export const selectTool = {
     const svg = editor.svg;
     const hh = hitHandle(ev);
     if (hh) { svg.style.cursor = hh.h.cur; return; }
-    svg.style.cursor = editor.hitTest(ev.pt) ? 'move' : '';
+    svg.style.cursor = editor.hitTest(ev.pt) || editor.underlayHit(ev.pt) ? 'move' : '';
   },
 
   deactivate() { drag = null; marqueeRect = null; editor.svg.style.cursor = ''; },
@@ -243,6 +252,9 @@ export const selectTool = {
       for (const h of pts) out.push(h.id === 'rot' ? ovCircle(h.pt, k, 10) : ovSquare(h.pt, k, 9));
     }
     if (marqueeRect) out.push(ovRect(marqueeRect, { fill: BLUE, fillOpacity: 0.08, dash: '3 2' }));
+    // ロック解除中の下絵は枠を出す（ドラッグで動かせる）
+    const u = doc.underlay;
+    if (u && u.visible && !u.locked) out.push(ovRect({ minX: u.x, minY: u.y, maxX: u.x + u.w, maxY: u.y + u.h }, { color: '#e07a1f', dash: '6 4' }));
     // 注記・タイトル・一覧表の枠（ドラッグできることが分かるよう、選択中パスの注記だけ薄く）
     for (const p of editor.selPaths()) {
       if (p.anchors.length >= 2) out.push(ovRect(annotLayout(p, doc).rect, { dash: '2 2', color: '#7aa2e8' }));
