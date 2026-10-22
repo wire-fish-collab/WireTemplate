@@ -114,7 +114,9 @@ export const selectTool = {
       if (hit.kind === 'annot') {
         if (!editor.sel.has(hit.id)) editor.setSel([hit.id]);
         const p = doc.getPath(hit.id);
-        drag = { kind: 'annot', pid: hit.id, start: ev.pt, o: { ...p.annot }, sx: ev.sx, sy: ev.sy, moved: false };
+        // 自動配置で右上以外に置かれている場合もあるので、表示中の位置からオフセットを取り直す
+        const L = annotLayout(p, doc);
+        drag = { kind: 'annot', pid: hit.id, start: ev.pt, o: { dx: L.x - L.bb.maxX, dy: L.y - L.bb.minY }, sx: ev.sx, sy: ev.sy, moved: false };
         return;
       }
       if (hit.kind === 'title' || hit.kind === 'summary') {

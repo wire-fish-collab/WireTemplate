@@ -6,7 +6,8 @@
 // 文言は i18n の t() を通す（言語を切り替えると注記も切り替わる）。
 
 import { t } from '../i18n.js';
-import { pathLength, pathBBox, flattenPath } from '../model/path.js';
+import { pathLength, pathBBox, flattenPath, DEFAULT_ANNOT } from '../model/path.js';
+import { paperDims } from '../model/doc.js';
 import { nearestGauge, gaugeKey } from '../geom/gauge.js';
 import { estimateTextWidth, fmt } from '../util.js';
 import { pointSegDist } from '../geom/bezier.js';
@@ -63,14 +64,42 @@ export function annotParts(path, doc) {
 }
 
 // 注記の配置: テキスト左下の基準点と外接矩形。anchor はパスの外接矩形右上
+// まだ動かしていない注記（既定オフセット）は、右上 → 左上 → 上 → 下 の順に
+// 用紙の印刷範囲へ収まる位置を探す。用紙端のパスの注記がはみ出して
+// 分割印刷になってしまうのを防ぐため。どこにも収まらなければはみ出しが最小の位置。
 export function annotLayout(path, doc) {
   const bb = pathBBox(path);
   const size = doc.settings.annotSize;
   const ap = annotParts(path, doc);
   const w = estimateTextWidth(ap.text, size) + (ap.label.length ? size * 0.1 : 0);
-  const x = bb.maxX + path.annot.dx;
-  const y = bb.minY + path.annot.dy; // ベースライン
-  const rect = { minX: x, minY: y - size * 0.95, maxX: x + w, maxY: y + size * 0.28 };
+  const rectAt = (x, y) => ({ minX: x, minY: y - size * 0.95, maxX: x + w, maxY: y + size * 0.28 });
+  let x = bb.maxX + path.annot.dx;
+  let y = bb.minY + path.annot.dy; // ベースライン
+  if (path.annot.dx === DEFAULT_ANNOT.dx && path.annot.dy === DEFAULT_ANNOT.dy && doc.page) {
+    const { w: pw, h: ph } = paperDims(doc.page);
+    const m = doc.page.margin || 0;
+    const g = DEFAULT_ANNOT.dx;
+    const cands = [
+      [x, y],                                  // 右上
+      [bb.minX - g - w, y],                    // 左上
+      [bb.maxX - w, bb.minY - g],              // 上（右揃え）
+      [bb.minX, bb.minY - g],                  // 上（左揃え）
+      [bb.minX, bb.maxY + g + size * 0.95],    // 下
+    ];
+    const overflow = ([cx, cy]) => {
+      const r = rectAt(cx, cy);
+      return Math.max(0, m - r.minX) + Math.max(0, r.maxX - (pw - m))
+        + Math.max(0, m - r.minY) + Math.max(0, r.maxY - (ph - m));
+    };
+    let best = cands[0], bestO = overflow(best);
+    for (const c of cands) {
+      const o = overflow(c);
+      if (o < bestO - 1e-6) { best = c; bestO = o; }
+      if (bestO === 0) break;
+    }
+    [x, y] = best;
+  }
+  const rect = rectAt(x, y);
   return { ...ap, x, y, size, w, rect, anchor: [bb.maxX, bb.minY], bb };
 }
 
