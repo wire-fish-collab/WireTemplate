@@ -26,6 +26,7 @@ const CMDS = {
   distV: () => ops.distribute('y'),
   arrange: () => ops.autoArrange(),
   relabel: () => ops.relabel(),
+  placeAnnots: () => ops.placeAnnots(),
   penFinish: () => penFinish(),
   toggleClosed: () => toggleClosedSel(),
   convert: () => convertAnchors(),

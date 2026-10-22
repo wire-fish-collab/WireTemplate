@@ -44,6 +44,8 @@ export default {
   'tip.arrange': 'Pack the selected paths (or all) onto the paper, leaving room for their labels',
   'act.relabel': 'Re-letter',
   'tip.relabel': 'Re-assign A, B, C… from top to bottom, left to right',
+  'act.placeAnnots': 'Re-place notes',
+  'tip.placeAnnots': 'Move the notes of the selected paths (or all) so they do not overlap each other or the wires',
   'act.penFinish': 'Finish path',
   'tip.penFinish': 'End the open path here (Enter)',
   'act.toggleClosed': 'Open/Close',

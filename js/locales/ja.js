@@ -44,6 +44,8 @@ export default {
   'tip.arrange': '選択中（なければ全部）のパスを、用紙内に注記の場所も含めて並べ直します',
   'act.relabel': '記号を振り直す',
   'tip.relabel': '上から下・左から右の順に A, B, C… を振り直します',
+  'act.placeAnnots': '注記を並べ直す',
+  'tip.placeAnnots': '選んだパス（無ければ全部）の注記を、重ならず線にかからない位置へ置き直します',
   'act.penFinish': '描き終える',
   'tip.penFinish': '開いたパスをここで確定します (Enter)',
   'act.toggleClosed': '開閉',

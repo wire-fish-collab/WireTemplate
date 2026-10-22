@@ -140,3 +140,65 @@ export function summaryData(doc) {
   const totals = [...map.values()].sort((a, b) => b.dia - a.dia);
   return { rows, totals, totalLength: rows.reduce((a, r) => a + r.length, 0) };
 }
+
+// 注記の並べ直し: 指定したパス（既定は全部）の注記を、
+//   ・用紙の印刷範囲からはみ出さない
+//   ・先に置いた注記と重ならない
+//   ・針金の線（パスを平坦化した点）になるべくかからない
+// 位置へ置き直し、path.annot に明示オフセットとして保存する。
+// 描画のたびに計算すると重いので、取り込み直後とボタン操作のときだけ実行する。
+export function autoPlaceAnnots(doc, ids = null) {
+  const targetSet = ids ? new Set(ids) : null;
+  const all = doc.paths.filter((p) => p.anchors.length >= 2);
+  const targets = all.filter((p) => !targetSet || targetSet.has(p.id));
+  if (!targets.length) return;
+  const { w: pw, h: ph } = paperDims(doc.page);
+  const m = doc.page.margin || 0;
+  const size = doc.settings.annotSize;
+  const g = DEFAULT_ANNOT.dx;
+
+  // 障害物: 対象外の注記と、全パスの点列
+  const placed = all.filter((p) => !targets.includes(p)).map((p) => annotLayout(p, doc).rect);
+  const wirePts = [];
+  for (const p of all) for (const q of flattenPath(p, 8)) wirePts.push(q);
+
+  const overlap = (a, b) => Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX))
+    * Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+  const overflow = (r) => Math.max(0, m - r.minX) + Math.max(0, r.maxX - (pw - m))
+    + Math.max(0, m - r.minY) + Math.max(0, r.maxY - (ph - m));
+
+  // 大きいパスから先に置く（小さいパスは隙間に入りやすい）
+  const order = targets.map((p) => ({ p, bb: pathBBox(p) }))
+    .sort((a, b) => ((b.bb.maxX - b.bb.minX) * (b.bb.maxY - b.bb.minY)) - ((a.bb.maxX - a.bb.minX) * (a.bb.maxY - a.bb.minY)));
+
+  for (const { p, bb } of order) {
+    const L = annotLayout(p, doc);
+    const w = L.w;
+    const lineH = size * 1.25;
+    const rectAt = (x, y) => ({ minX: x, minY: y - size * 0.95, maxX: x + w, maxY: y + size * 0.28 });
+    const cands = [];
+    for (let k = 0; k < 5; k++) {
+      const up = bb.minY - g - k * lineH;
+      const down = bb.maxY + g + size * 0.95 + k * lineH;
+      cands.push([bb.maxX + g, up], [bb.minX - g - w, up], [bb.maxX - w, up], [bb.minX, up],
+        [bb.minX, down], [bb.maxX - w, down], [bb.maxX + g, down - size], [bb.minX - g - w, down - size]);
+    }
+    const midY = (bb.minY + bb.maxY) / 2 + size * 0.35;
+    cands.push([bb.maxX + g, midY], [bb.minX - g - w, midY]);
+
+    let best = null;
+    cands.forEach(([x, y], i) => {
+      const r = rectAt(x, y);
+      let s = overflow(r) * 1000;
+      for (const o of placed) s += overlap(r, o) * 20;
+      let hits = 0;
+      for (const q of wirePts) if (q[0] >= r.minX && q[0] <= r.maxX && q[1] >= r.minY && q[1] <= r.maxY) hits++;
+      s += hits * 4 + i * 0.05; // 同点なら候補の順（パスに近い方）を優先
+      if (!best || s < best.s) best = { s, x, y, r };
+    });
+    p.annot = { dx: best.x - bb.maxX, dy: best.y - bb.minY };
+    // 既定値と一致すると「未移動」扱いに戻ってしまうので、ごくわずかにずらす
+    if (p.annot.dx === DEFAULT_ANNOT.dx && p.annot.dy === DEFAULT_ANNOT.dy) p.annot.dx += 1e-3;
+    placed.push(best.r);
+  }
+}

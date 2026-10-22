@@ -11,6 +11,7 @@ import { pathToD } from '../model/path.js';
 import { t } from '../i18n.js';
 import { esc, fmt } from '../util.js';
 import { toast } from './toast.js';
+import { autoPlaceAnnots } from '../annot/labels.js';
 
 const $ = (id) => document.getElementById(id);
 let current = null; // { parsed, resolve, name }
@@ -95,7 +96,10 @@ export async function importSvgFiles(files) {
     const r = await showDialog(file.name, parsed);
     if (!r) continue;
     layoutImported(r.res.paths, doc.page, { fit: r.fit });
-    for (const p of r.res.paths) { doc.addPath(p); newIds.push(p.id); }
+    const ids = [];
+    for (const p of r.res.paths) { doc.addPath(p); ids.push(p.id); }
+    autoPlaceAnnots(doc, ids);
+    newIds.push(...ids);
     doc.commit();
   }
   if (newIds.length) {

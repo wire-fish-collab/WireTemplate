@@ -14,6 +14,7 @@ import { createRunner } from '../trace/runner.js';
 import { t } from '../i18n.js';
 import { esc, fmt, clamp, unionRects } from '../util.js';
 import { toast } from './toast.js';
+import { autoPlaceAnnots } from '../annot/labels.js';
 
 const $ = (id) => document.getElementById(id);
 const WORK_MAX = 800;      // 作業画像の長辺（px）
@@ -197,6 +198,7 @@ function accept() {
   const ids = [];
   for (const p of list) { translatePath(p, ox, oy); doc.addPath(p); ids.push(p.id); }
   if (keep) placeUnderlay(ox, oy, fw, fh, true);
+  autoPlaceAnnots(doc, ids);
   doc.commit();
   editor.setSel(ids);
   editor.setTool('select');

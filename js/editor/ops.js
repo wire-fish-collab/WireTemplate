@@ -7,7 +7,7 @@ import { doc, paperDims } from '../model/doc.js';
 import { editor } from './editor.js';
 import { clonePath, transformPath, translatePath, pathBBox } from '../model/path.js';
 import { translate, scale, about, mul } from '../geom/affine.js';
-import { nextLabel, reletter, annotLayout } from '../annot/labels.js';
+import { nextLabel, reletter, annotLayout, autoPlaceAnnots } from '../annot/labels.js';
 import { textObjLayout } from '../render/render.js';
 import { alignDeltas, distributeDeltas, shelfPack } from '../geom/pack.js';
 import { toast } from '../ui/toast.js';
@@ -129,6 +129,14 @@ export function autoArrange() {
 export function relabel() {
   if (!doc.paths.length) return;
   reletter(doc.paths);
+  doc.commit();
+}
+
+// 注記の並べ直し: 選択（無ければ全部）のパスの注記を重ならない位置へ置き直す
+export function placeAnnots() {
+  const sel = editor.selPaths();
+  if (!doc.paths.length) return;
+  autoPlaceAnnots(doc, sel.length ? sel.map((p) => p.id) : null);
   doc.commit();
 }
 
