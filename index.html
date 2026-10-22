@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>WireTemplate</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <!-- ═══ ヘッダー: ファイル操作・Undo/Redo・言語・印刷 ═══ -->
+  <header id="topbar">
+    <div class="brand">
+      <h1>WireTemplate</h1>
+      <span class="sub" data-i18n="app.sub"></span>
+    </div>
+    <div class="hgroup" id="fileBtns">
+      <button id="btnNew" data-i18n="file.new"></button>
+      <button id="btnOpen" data-i18n="file.open"></button>
+      <button id="btnSave" data-i18n="file.save"></button>
+      <button id="btnImport" data-i18n="file.import"></button>
+      <button id="btnExport" data-i18n="file.export"></button>
+    </div>
+    <div class="hgroup">
+      <button id="btnUndo" class="icon-btn" data-icon="undo" data-i18n-title="edit.undo"></button>
+      <button id="btnRedo" class="icon-btn" data-icon="redo" data-i18n-title="edit.redo"></button>
+    </div>
+    <div class="hgroup right">
+      <button id="btnLang" data-i18n-title="lang.toggle">English</button>
+      <button id="btnPrint" class="primary" data-i18n="file.print"></button>
+    </div>
+  </header>
+
+  <!-- ═══ アクションバー: ツールに応じて出し分け ═══ -->
+  <div id="actionbar">
+    <div class="agroup" data-tools="select direct text">
+      <button data-cmd="duplicate" data-i18n="act.duplicate"></button>
+      <button data-cmd="delete" data-i18n="act.delete"></button>
+    </div>
+    <div class="agroup" data-tools="select">
+      <button data-cmd="flipH" data-i18n="act.flipH"></button>
+      <button data-cmd="flipV" data-i18n="act.flipV"></button>
+    </div>
+    <div class="agroup" data-tools="select">
+      <button data-cmd="alignL" data-i18n="act.alignL"></button>
+      <button data-cmd="alignHC" data-i18n="act.alignHC"></button>
+      <button data-cmd="alignR" data-i18n="act.alignR"></button>
+      <button data-cmd="alignT" data-i18n="act.alignT"></button>
+      <button data-cmd="alignVC" data-i18n="act.alignVC"></button>
+      <button data-cmd="alignB" data-i18n="act.alignB"></button>
+      <button data-cmd="distH" data-i18n="act.distH"></button>
+      <button data-cmd="distV" data-i18n="act.distV"></button>
+      <button data-cmd="arrange" data-i18n="act.arrange" data-i18n-title="tip.arrange"></button>
+    </div>
+    <div class="agroup" data-tools="pen">
+      <button data-cmd="penFinish" data-i18n="act.penFinish" data-i18n-title="tip.penFinish"></button>
+      <span class="ahint" data-i18n="hint.pen"></span>
+    </div>
+    <div class="agroup" data-tools="direct">
+      <button data-cmd="toggleClosed" data-i18n="act.toggleClosed" data-i18n-title="tip.toggleClosed"></button>
+      <button data-cmd="convert" data-i18n="act.convert" data-i18n-title="tip.convert"></button>
+      <button data-cmd="breakToggle" data-i18n="act.breakToggle" data-i18n-title="tip.breakToggle"></button>
+      <button data-cmd="deleteAnchor" data-i18n="act.deleteAnchor"></button>
+      <span class="ahint" data-i18n="hint.direct"></span>
+    </div>
+    <div class="agroup" data-tools="text">
+      <span class="ahint" data-i18n="hint.text"></span>
+    </div>
+    <div class="agroup" data-tools="select direct pen text">
+      <button data-cmd="relabel" data-i18n="act.relabel" data-i18n-title="tip.relabel"></button>
+    </div>
+  </div>
+
+  <div id="main">
+    <!-- ═══ 左: ツール ═══ -->
+    <nav id="toolbar">
+      <button class="tool" data-tool="select" data-icon="select" data-i18n-title="tip.tool.select"><span class="tl" data-i18n="tool.select"></span></button>
+      <button class="tool" data-tool="direct" data-icon="direct" data-i18n-title="tip.tool.direct"><span class="tl" data-i18n="tool.direct"></span></button>
+      <button class="tool" data-tool="pen" data-icon="pen" data-i18n-title="tip.tool.pen"><span class="tl" data-i18n="tool.pen"></span></button>
+      <button class="tool" data-tool="text" data-icon="text" data-i18n-title="tip.tool.text"><span class="tl" data-i18n="tool.text"></span></button>
+    </nav>
+
+    <!-- ═══ 中央: 編集画面（SVG, 1単位=1mm） ═══ -->
+    <div id="stage">
+      <svg id="canvas" xmlns="http://www.w3.org/2000/svg" tabindex="-1"></svg>
+      <div id="zoomBtns">
+        <button id="btnZoomIn" class="icon-btn" data-icon="zoomIn" data-i18n-title="view.zoomIn"></button>
+        <button id="btnZoomOut" class="icon-btn" data-icon="zoomOut" data-i18n-title="view.zoomOut"></button>
+        <button id="btnFit" class="icon-btn" data-icon="fit" data-i18n-title="view.fit"></button>
+      </div>
+      <div id="dropHint" data-i18n="drop.hint"></div>
+    </div>
+
+    <!-- ═══ 右(スマホでは下のシート): プロパティ ═══ -->
+    <aside id="panel">
+      <button id="sheetHandle" aria-expanded="true"><span class="grip"></span><span data-i18n="panel.title"></span></button>
+      <div id="panelBody">
+        <details class="psec" open>
+          <summary data-i18n="sel.title"></summary>
+          <p id="selNone" class="hint" data-i18n="sel.none"></p>
+          <div id="selPath" hidden>
+            <label class="row"><span data-i18n="sel.label"></span><input id="inLabel" type="text" maxlength="8" autocomplete="off"></label>
+            <label class="row"><span data-i18n="sel.stroke"></span><span class="inl"><input id="inStroke" type="number" step="0.05" min="0.05" max="20" inputmode="decimal"> mm</span></label>
+            <label class="row"><span data-i18n="sel.color"></span><input id="inColor" type="color"></label>
+            <p id="outLen" class="readout"></p>
+            <p id="outAnchors" class="hint"></p>
+          </div>
+          <div id="selText" hidden>
+            <textarea id="inTextBody" rows="3"></textarea>
+            <label class="row"><span data-i18n="text.size"></span><span class="inl"><input id="inTextSize" type="number" step="0.5" min="1" max="200" inputmode="decimal"> mm</span></label>
+            <label class="row"><span data-i18n="sel.color"></span><input id="inTextColor" type="color"></label>
+          </div>
+        </details>
+
+        <details class="psec" open>
+          <summary data-i18n="page.title"></summary>
+          <label class="row"><span data-i18n="page.size"></span><select id="inPaper"></select></label>
+          <label class="row"><span data-i18n="page.orient"></span>
+            <select id="inOrient"><option value="portrait" data-i18n="page.portrait"></option><option value="landscape" data-i18n="page.landscape"></option></select></label>
+          <label class="row"><span data-i18n="page.margin"></span><span class="inl"><input id="inMargin" type="number" step="1" min="0" max="50" inputmode="decimal"> mm</span></label>
+        </details>
+
+        <details class="psec" open>
+          <summary data-i18n="annot.title"></summary>
+          <label class="row chk"><input id="inShowLen" type="checkbox"><span data-i18n="annot.showLen"></span></label>
+          <label class="row chk"><input id="inShowGauge" type="checkbox"><span data-i18n="annot.showGauge"></span></label>
+          <label class="row"><span data-i18n="annot.gauge"></span>
+            <select id="inGauge"><option value="jp" data-i18n="gauge.sys.jp"></option><option value="awg" data-i18n="gauge.sys.awg"></option><option value="mm" data-i18n="gauge.sys.mm"></option></select></label>
+          <label class="row"><span data-i18n="annot.allow"></span><span class="inl"><input id="inAllow" type="number" step="1" min="0" inputmode="decimal"> mm</span></label>
+          <label class="row"><span data-i18n="annot.size"></span><span class="inl"><input id="inAnnotSize" type="number" step="0.5" min="1" max="20" inputmode="decimal"> mm</span></label>
+          <label class="row chk"><input id="inGray" type="checkbox"><span data-i18n="annot.gray"></span></label>
+          <label class="row chk"><input id="inShowSummary" type="checkbox"><span data-i18n="annot.showSummary"></span></label>
+        </details>
+
+        <details class="psec" open>
+          <summary data-i18n="title.title"></summary>
+          <label class="col"><span data-i18n="title.name"></span><input id="inTitle" type="text" autocomplete="off"></label>
+          <label class="col"><span data-i18n="title.author"></span><input id="inAuthor" type="text" autocomplete="off"></label>
+          <label class="col"><span data-i18n="title.url"></span><input id="inUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://"></label>
+          <label class="col"><span data-i18n="title.desc"></span><textarea id="inDesc" rows="3"></textarea></label>
+          <button id="btnTitleReset" class="wide" data-i18n="title.reset"></button>
+        </details>
+
+        <details class="psec" open>
+          <summary data-i18n="sum.panel"></summary>
+          <div id="summaryBox"></div>
+        </details>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<input type="file" id="fileProject" accept=".json,application/json" hidden>
+<input type="file" id="fileSvg" accept=".svg,image/svg+xml" multiple hidden>
+<div id="toast" role="status"></div>
+
+<!-- ═══ SVG 読み込みダイアログ ═══ -->
+<div id="importModal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-head"><h2 data-i18n="imp.title"></h2><button id="impClose" class="modal-x" data-i18n-title="common.close">×</button></div>
+    <div class="modal-body">
+      <div class="imp-preview"><svg id="impSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="imp-side">
+        <p class="row"><span data-i18n="imp.file"></span><b id="impName"></b></p>
+        <h3 data-i18n="imp.units"></h3>
+        <label class="radio"><input type="radio" name="impDpi" value="auto" checked><span id="impAutoLabel"></span></label>
+        <label class="radio"><input type="radio" name="impDpi" value="72"><span data-i18n="imp.dpi72"></span></label>
+        <label class="radio"><input type="radio" name="impDpi" value="96"><span data-i18n="imp.dpi96"></span></label>
+        <label class="row"><span data-i18n="imp.scale"></span><span class="inl"><input id="impPct" type="number" value="100" min="1" max="100000" step="5" inputmode="decimal"> %</span></label>
+        <label class="row chk"><input id="impFit" type="checkbox"><span data-i18n="imp.fit"></span></label>
+        <div id="impResult" class="info"></div>
+        <div class="modal-actions"><button id="impCancel" data-i18n="common.cancel"></button><button id="impOk" class="primary" data-i18n="imp.ok"></button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 印刷プレビュー（画面では全面オーバーレイ、印刷時はこれだけが出る） ═══ -->
+<div id="printOverlay">
+  <div id="printBar">
+    <div class="pb-text">
+      <b data-i18n="print.title"></b> <span id="printInfo"></span>
+      <div class="notice" data-i18n="print.notice"></div>
+    </div>
+    <div class="pb-actions">
+      <button id="printGo" class="primary" data-i18n="print.go"></button>
+      <button id="printClose" data-i18n="common.close"></button>
+    </div>
+  </div>
+  <div id="printScroll"><div id="printRoot"></div></div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

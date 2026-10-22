@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200">
+  <defs><circle id="dot" cx="0" cy="0" r="3"/><clipPath id="c"><rect width="500" height="500"/></clipPath></defs>
+  <g transform="translate(10,20) scale(2)" stroke="#123456" stroke-width="1.5">
+    <rect x="0" y="0" width="10" height="5" fill="none"/>
+    <g transform="translate(5,5)"><line x1="0" y1="0" x2="10" y2="0"/></g>
+  </g>
+  <path d="M0 0 L10 0 L10 10 Z M50 50 h10 v10 h-10 z" stroke="black" fill="none"/>
+  <polyline points="0,0 10,10 20,0" stroke="black" fill="none"/>
+  <polygon points="0,0 10,0 10,10" stroke="black" fill="none"/>
+  <ellipse cx="100" cy="100" rx="20" ry="10" fill="none" stroke="black"/>
+  <rect x="0" y="0" width="40" height="20" rx="5" fill="none" stroke="black" style="display:none"/>
+  <use href="#dot" x="150" y="150" stroke="black" fill="none"/>
+  <rect x="0" y="0" width="30" height="30" fill="#f00"/>
+  <path d="M10 10 Q 20 0 30 10 T 50 10" stroke="black" fill="none"/>
+</svg>
