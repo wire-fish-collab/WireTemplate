@@ -23,16 +23,17 @@ import { thinZS, skeletonPolylines } from '../js/trace/centerline.js';
 import { pathsFromBinary, traceImage } from '../js/trace/pipeline.js';
 import { normalizeUnderlay, normalizeState } from '../js/model/doc.js';
 import { cubicPoint as cpt } from '../js/geom/bezier.js';
-import { planFillet, applyFillet, cornerSegs, isStraightSeg, arcToBeziers } from '../js/geom/fillet.js';
+import { planFillet, applyFillet, cornerSegs, isStraightSeg, arcToBeziers, radiusFromTangentPoint, radiusFromTangentDist, cornerGeometry } from '../js/geom/fillet.js';
 import { polylinePath, nearestOnPath } from '../js/model/path.js';
 import {
   safeArea, pageMargins, contentBox, designArea, correctionFactor, clampMeasured, planSinglePage,
-  SAFE, MIN_MARGIN, DEFAULT_MARGIN,
+  getSafe, defaultSafe, isIOSDevice, clampSafe, SAFE_DEFAULT, SAFE_MIN, SAFE_MAX, PAGE_SLACK, MIN_MARGIN, DEFAULT_MARGIN,
 } from '../js/print/safe.js';
 import { planPages, TILE, correctionPercent } from '../js/print/print.js';
 import { contentBounds } from '../js/render/render.js';
 
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
+const S0 = { left: 15, right: 15, top: 20, bottom: 20 };   // 標準の安全余白（端末の保存値に左右されないよう、テストでは明示的に渡す）
 
 export async function runAll(report, loadFixture) {
   const check = (name, ok, detail = '') => report(name, !!ok, detail);
@@ -283,17 +284,17 @@ export async function runAll(report, loadFixture) {
   await safe('印刷ページの組み立て', () => {
     const d = new Doc();
     buildDemo(d);
-    let r = buildPrintPages(d);
+    let r = buildPrintPages(d, { safe: S0 });
     check('デモは用紙に収まり 1 ページ', r.pages.length === 1 && !r.tiled, `pages=${r.pages.length}`);
     check('ページSVGが安全域サイズ(A4: 180x257mm)', /width="180mm"/.test(r.pages[0]) && /height="257mm"/.test(r.pages[0]));
     check('100mm キャリブレーションバーを含む', /data-calib/.test(r.pages[0]));
     const big = circlePath(105, 148, 300);
     d.addPath(big);
-    r = buildPrintPages(d);
+    r = buildPrintPages(d, { safe: S0 });
     check('用紙超えは分割(複数ページ)', r.tiled && r.pages.length > 1, `pages=${r.pages.length} ${r.nx}x${r.ny}`);
     check('分割ページに row-col のページ番号', /1-1/.test(r.pages[0]) && new RegExp(`${r.ny}-${r.nx}`).test(r.pages[r.pages.length - 1]));
     d.page.size = 'A3';
-    const r3 = buildPrintPages(d);
+    const r3 = buildPrintPages(d, { safe: S0 });
     check('A3 のほうがページ数が少ない/同じ', r3.pages.length <= r.pages.length && /width="267mm"/.test(r3.pages[0]));
     const svg = buildSvg(d);
     check('SVG書き出し: mm 単位ヘッダ', /<svg[^>]+width="[\d.]+mm"[^>]+height="[\d.]+mm"[^>]+viewBox=/.test(svg));
@@ -418,22 +419,117 @@ export async function runAll(report, loadFixture) {
     check('isStraightSeg', isStraightSeg([[0, 0], [0, 0], [10, 0], [10, 0]]) && !isStraightSeg([[0, 0], [0, 5], [10, 5], [10, 0]]));
   });
 
+  await safe('fillet: 接点ハンドルのドラッグ → 半径（直線）', () => {
+    // 直角: 接点を角から 10mm の所へ → r = 10·tan45° = 10
+    const p = polylinePath([[0, 0], [100, 0], [100, 100]]);
+    const cs = cornerSegs(p, 1);
+    check('直角: 接点を角から10mm（in 側）→ r=10', close(radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'in', [90, 0]), 10, 1e-9));
+    check('直角: 接点を角から10mm（out 側）→ r=10', close(radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'out', [100, 10]), 10, 1e-9));
+    check('直角: ポインターが辺から外れていても辺への射影で決まる', close(radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'in', [85, 33]), 15, 1e-9));
+    check('直角: 角より向こう側（負の距離）は 0', radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'in', [110, 0]) === 0);
+    check('直角: 最大半径（短いほうの辺 100）で頭打ち', close(radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'in', [-50, 0]), 100, 1e-9));
+    // 60° の角: d → r = d·tan30°
+    const q = polylinePath([[0, 0], [100, 0], [50, 50 * Math.sqrt(3)]]);
+    const cq = cornerSegs(q, 1);
+    const d = 20, r = radiusFromTangentPoint(cq.inSeg, cq.outSeg, 'in', [100 - d, 0]);
+    check('60°の角: 接点を20mmの所へ → r = 20·tan(30°)', close(r, d * Math.tan(Math.PI / 6), 1e-9), String(r));
+    check('radiusFromTangentDist: 90°→d、60°→d·tan30°', close(radiusFromTangentDist(Math.PI / 2, 10), 10, 1e-9) && close(radiusFromTangentDist(Math.PI / 3, d), d * Math.tan(Math.PI / 6), 1e-12) && radiusFromTangentDist(1, -5) === 0);
+    // 計画の接点をつかんだ位置から、元の半径に戻る（往復）
+    const pl = planFillet(cq.inSeg, cq.outSeg, 8);
+    check('60°の角: 計画の接点（in/out）から半径 8 に戻る',
+      close(radiusFromTangentPoint(cq.inSeg, cq.outSeg, 'in', pl.pIn), 8, 1e-4) && close(radiusFromTangentPoint(cq.inSeg, cq.outSeg, 'out', pl.pOut), 8, 1e-4));
+    const g = cornerGeometry(cq.inSeg, cq.outSeg);
+    check('中心ハンドルの式: dist(中心, 角)·sin(α/2) = r', close(distToPt(pl.center, g.P) * Math.sin(g.alpha / 2), 8, 1e-6));
+    // 角でない（一直線）は null
+    const st = polylinePath([[0, 0], [50, 0], [100, 0]]);
+    const cst = cornerSegs(st, 1);
+    check('一直線の「角」は null', radiusFromTangentPoint(cst.inSeg, cst.outSeg, 'in', [40, 0]) === null);
+  });
+  await safe('fillet: 接点ハンドルのドラッグ → 半径（曲線を含む角）', () => {
+    const k = 0.5522847498307936 * 50;
+    const p = makePath({ anchors: [
+      { p: [0, 0], in: null, out: null },
+      { p: [100, 0], in: null, out: [100, k] },
+      { p: [50, 50], in: [50 + k, 50], out: null },
+    ] });
+    const cs = cornerSegs(p, 1);
+    for (const r0 of [5, 10, 20]) {
+      const pl = planFillet(cs.inSeg, cs.outSeg, r0);
+      const ri = radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'in', pl.pIn);
+      const ro = radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'out', pl.pOut);
+      check(`曲線の角: 接点（直線側・曲線側）から半径 ${r0} に戻る`, close(ri, r0, 0.02) && close(ro, r0, 0.02), `${ri} ${ro}`);
+    }
+    const rmax = planFillet(cs.inSeg, cs.outSeg, 1e6).rMax;
+    const rfar = radiusFromTangentPoint(cs.inSeg, cs.outSeg, 'in', [-500, 0]);
+    check('曲線の角: 遠くへ引っ張ると最大半径で頭打ち', rfar <= rmax + 1e-6 && rfar > rmax - 0.05, `${rfar} ${rmax}`);
+  });
+
   // ── 印刷の安全域・印刷補正 ──
   await safe('印刷: 安全域と実効余白', () => {
     const A4 = { w: 210, h: 297 };
-    const sa = safeArea(A4);
+        const sa = safeArea(A4, S0);
     check('A4縦の安全域 = 180x257mm (x=15,y=20)', sa.w === 180 && sa.h === 257 && sa.x === 15 && sa.y === 20, JSON.stringify(sa));
-    const sl = safeArea({ w: 297, h: 210 });
+    const sl = safeArea({ w: 297, h: 210 }, S0);
     check('A4横の安全域 = 267x170mm', sl.w === 267 && sl.h === 170);
-    check('安全余白の定数 (左右15・上下20)', SAFE.left === 15 && SAFE.right === 15 && SAFE.top === 20 && SAFE.bottom === 20);
-    const m10 = pageMargins({ margin: 10 });
+    check('標準の安全余白 (左右15・上下20)', SAFE_DEFAULT.lr === 15 && SAFE_DEFAULT.tb === 20);
+    const m10 = pageMargins({ margin: 10 }, S0);
     check('余白10 → 実効余白は安全余白 (15/20)', m10.left === 15 && m10.right === 15 && m10.top === 20 && m10.bottom === 20);
-    const m30 = pageMargins({ margin: 30 });
+    const m30 = pageMargins({ margin: 30 }, S0);
     check('余白30 → 全辺30', m30.left === 30 && m30.top === 30 && m30.bottom === 30);
-    const cb = contentBox(A4, { margin: 10 });
+    const cb = contentBox(A4, { margin: 10 }, S0);
     check('contentBox は安全域と一致', cb.minX === 15 && cb.minY === 20 && cb.maxX === 195 && cb.maxY === 277);
-    check('既定の余白は下限以上で、旧データ(10)は引き上げられる', DEFAULT_MARGIN >= MIN_MARGIN && defaultState().page.margin === DEFAULT_MARGIN
-      && normalizeState({ page: { margin: 10 } }).page.margin === MIN_MARGIN);
+    check('余白の下限は3mm。既定は下限以上。旧データ(10)はそのまま・3未満は3に', MIN_MARGIN === 3 && DEFAULT_MARGIN >= MIN_MARGIN && defaultState().page.margin === DEFAULT_MARGIN
+      && normalizeState({ page: { margin: 10 } }).page.margin === 10 && normalizeState({ page: { margin: 1 } }).page.margin === MIN_MARGIN);
+  });
+  await safe('印刷: 端末ごとの印刷余白（既定・丸め・計算）', () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1';
+    const IPADOS = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+    const MAC = IPADOS;
+    const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
+    check('既定: iPhone / iPad は 左右15・上下25', JSON.stringify(defaultSafe(IPHONE, 5)) === '{"lr":15,"tb":25}' && defaultSafe(IPAD, 5).tb === 25);
+    check('既定: iPadOS(Macintosh+タッチ) も iOS 扱い、Mac(タッチなし)・Windows は 15/20',
+      isIOSDevice(IPADOS, 5) && !isIOSDevice(MAC, 0) && defaultSafe(MAC, 0).tb === 20 && defaultSafe(WIN, 0).lr === 15 && defaultSafe(WIN, 10).tb === 20 && defaultSafe('', 0).tb === 20);
+    check('丸め: 3〜40mm に収める。数でなければ既定のまま', clampSafe(1, 20) === SAFE_MIN && clampSafe(99, 20) === SAFE_MAX && clampSafe('12.34', 20) === 12.3 && clampSafe('', 20) === 20 && clampSafe('abc', 25) === 25 && SAFE_MIN === 3 && SAFE_MAX === 40);
+    const g = getSafe();
+    check('getSafe: 左右・上下が対称で lr/tb と一致', g.left === g.right && g.top === g.bottom && g.left === g.lr && g.top === g.tb && g.lr >= SAFE_MIN && g.tb <= SAFE_MAX);
+    const A4 = { w: 210, h: 297 };
+    const C = { left: 10, right: 10, top: 12, bottom: 12 };
+    const sa = safeArea(A4, C);
+    check('A4縦・余白 10/12 の安全域 = 190x273 (x=10,y=12)', sa.w === 190 && sa.h === 273 && sa.x === 10 && sa.y === 12, JSON.stringify(sa));
+    const I = { left: 15, right: 15, top: 25, bottom: 25 };
+    const si = safeArea(A4, I);
+    check('A4縦・iOS 既定の安全域 = 180x247 (y=25)', si.w === 180 && si.h === 247 && si.y === 25);
+    check('A4横・余白 5/5 の安全域 = 287x200', (() => { const q = safeArea({ w: 297, h: 210 }, { left: 5, right: 5, top: 5, bottom: 5 }); return q.w === 287 && q.h === 200; })());
+    // 実効余白 = 辺ごとに max(ドキュメント余白, 端末の余白)
+    const m = pageMargins({ margin: 12 }, { left: 8, right: 8, top: 25, bottom: 25 });
+    check('実効余白 = max(文書12, 端末): 左右12・上下25', m.left === 12 && m.right === 12 && m.top === 25 && m.bottom === 25);
+    const m3 = pageMargins({ margin: 3 }, C);
+    check('文書余白3でも端末の余白が効く (10/12)', m3.left === 10 && m3.top === 12);
+    const cb = contentBox(A4, { margin: 3 }, C);
+    check('contentBox は端末の余白から', cb.minX === 10 && cb.minY === 12 && cb.maxX === 200 && cb.maxY === 285);
+    // 1ページに収まるかが余白で変わる（高さ 250mm の内容）
+    const bb = { minX: 20, minY: 30, maxX: 120, maxY: 280 };
+    check('高さ250の内容: 余白20/20(安全域257)なら1ページ', planSinglePage(bb, A4, 1, 0.3, { left: 15, right: 15, top: 20, bottom: 20 }).fits);
+    check('高さ250の内容: iOS既定25(安全域247)だと分割', !planSinglePage(bb, A4, 1, 0.3, I).fits);
+    check('高さ250の内容: 余白を10に狭めると1ページ', planSinglePage(bb, A4, 1, 0.3, { left: 10, right: 10, top: 10, bottom: 10 }).fits);
+    const wide = { minX: 5, minY: 30, maxX: 205, maxY: 100 };
+    check('幅200の内容: 左右3なら1ページ(204)、左右15なら分割', planSinglePage(wide, A4, 1, 0.3, { left: 3, right: 3, top: 20, bottom: 20 }).fits && !planSinglePage(wide, A4, 1, 0.3, { left: 15, right: 15, top: 20, bottom: 20 }).fits);
+    const da = designArea(A4, 1, C);
+    check('designArea も余白に追従', da.w === 190 && da.h === 273);
+    const dd = new Doc();
+    buildDemo(dd);
+    check('buildPrintPages: opts.safe でページのサイズと@page相当が変わる', (() => {
+      const r1 = buildPrintPages(dd, { safe: { left: 15, right: 15, top: 20, bottom: 20 } });
+      const r2 = buildPrintPages(dd, { safe: { left: 10, right: 10, top: 12, bottom: 12 } });
+      return /width="180mm" height="257mm"/.test(r1.pages[0]) && /width="190mm" height="273mm"/.test(r2.pages[0]) && r2.margins.top === 12;
+    })());
+    check('buildPrintPages: 上下を大きくするとデモが分割される（ページ数が変わる）', (() => {
+      const r1 = buildPrintPages(dd, { safe: { left: 15, right: 15, top: 20, bottom: 20 } });
+      const r2 = buildPrintPages(dd, { safe: { left: 15, right: 15, top: 45, bottom: 45 } });
+      return r1.pages.length === 1 && r2.pages.length > 1;
+    })());
+    check('ページ枠の余裕は 2mm', PAGE_SLACK === 2);
   });
   await safe('印刷: 補正倍率とページ計画', () => {
     const A4 = { w: 210, h: 297 };
@@ -469,22 +565,22 @@ export async function runAll(report, loadFixture) {
     const d = new Doc();
     buildDemo(d);
     const cb = contentBounds(d);
-    const sa = safeArea(paperDims(d.page));
+    const sa = safeArea(paperDims(d.page), S0);
     check('デモの内容は安全域の内側', cb.minX >= sa.x && cb.minY >= sa.y && cb.maxX <= sa.x + sa.w && cb.maxY <= sa.y + sa.h, JSON.stringify(cb));
-    const r = buildPrintPages(d);
+    const r = buildPrintPages(d, { safe: S0 });
     check('1ページ・viewBox が安全域 (15 20 180 257)', r.pages.length === 1 && !r.tiled && /viewBox="15 20 180 257"/.test(r.pages[0]), r.pages[0].slice(0, 220));
     // 確認バーが安全域の内側で、本物の 100mm（transform は x,y のみで拡大なし）
     const m = /data-calib="1" transform="translate\(([\d.\-]+) ([\d.\-]+)\)"/.exec(r.pages[0]);
     const bx = +m[1], by = +m[2];
     check('確認バーは安全域の内側', bx >= 15 && bx + 100 <= 195 && by >= 20 && by + 7 <= 277, `${bx},${by}`);
-    const rc = buildPrintPages(d, { measured: 87 });
+    const rc = buildPrintPages(d, { measured: 87, safe: S0 });
     check('補正87: 出力サイズは安全域のまま、viewBox は 0.87 倍に縮む',
       /width="180mm" height="257mm"/.test(rc.pages[0]) && close(rc.factor, 100 / 87, 1e-12));
     if (!rc.tiled) check('補正87で1ページなら viewBox 幅 = 156.6', /viewBox="[\d.\-]+ [\d.\-]+ 156\.6 223\.59"/.test(rc.pages[0]), rc.pages[0].slice(0, 220));
     else check('補正87で分割になっても全ページが viewBox 0 0 156.6 223.59', rc.pages.every((pg) => /viewBox="0 0 156\.6 223\.59"/.test(pg)), rc.pages[0].slice(0, 220));
     // 余白を大きくしても安全域は変わらない
     d.page.margin = 30;
-    check('余白30なら実効余白も30', contentBox(paperDims(d.page), d.page).minX === 30);
+    check('余白30なら実効余白も30', contentBox(paperDims(d.page), d.page, S0).minX === 30);
   });
 
   // ── 写真 → パス（Phase 2）: 曲線当てはめ・輪郭・細線化 ──
@@ -599,6 +695,6 @@ export async function runAll(report, loadFixture) {
     d2.load(JSON.parse(JSON.stringify(d.state)));
     check('JSON を経由して読み込んでも下絵が残る', d2.underlay && d2.underlay.w === 100);
     check('SVG書き出しに下絵は含まれない', !/<image/.test(buildSvg(d)) && !/data:image/.test(buildSvg(d)));
-    check('印刷ページに下絵は含まれない', !/<image/.test(buildPrintPages(d).pages.join('')));
+    check('印刷ページに下絵は含まれない', !/<image/.test(buildPrintPages(d, { safe: S0 }).pages.join('')));
   });
 }

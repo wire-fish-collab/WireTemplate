@@ -1,13 +1,15 @@
 // fillet.js — 角の丸めツール
 //
-// ・角のアンカー（両側にセグメントがあるアンカー）にポインターを合わせると、角に内側から接する円と
+// ・角のアンカー（両側にセグメントがある点）にポインターを合わせると、角に内側から接する円と
 //   丸めた結果の円弧（太線）、接点2つをプレビュー表示する（幾何は geom/fillet.js）
 // ・半径はアクションバーの入力欄（mm、最後の値を localStorage に記憶、既定 5mm）
-// ・マウス: 角をクリック = そのまま適用。押したまま角から離れる方向へドラッグ = 半径を変える
-//   （円の中心がポインターに付いてくる。曲げられる最大値で頭打ち）。離すと適用
-// ・タッチ: 角をタップ = 対象に選ぶ（プレビューが残る）→ 半径を入力 → 「適用」。もう一度同じ角を
-//   タップしても適用。ドラッグで半径を変えた場合は離したときに適用
-// ・Enter / 「適用」ボタンで適用、Esc / 「取り消し」/ 何もない所のタップで中止。Undo は1回分
+// ・角をクリック/タップすると「固定された角」になり、入力欄の半径でプレビューが残る
+//   （別の角をタップするとそちらに固定し直す。何もない所をタップすると固定を外す）
+// ・固定された角には、半径を変えるハンドルが付く: 接点2つ・円の中心・角そのもの。
+//   どれをドラッグしても半径が変わり（入力欄も更新）、曲げられる最大値で頭打ち。
+//   ハンドルの判定は角の選び直し・空きタップより優先する（接点をつかんでも固定は外れない）
+// ・指やボタンを離しただけでは適用しない。適用は「適用」ボタン / Enter / 固定された角のダブルクリック
+//   （ダブルタップ）だけ。Esc /「取り消し」で中止。Undo は1回分
 // ・なめらかな点・ほぼ一直線の角・端点は丸められない（トースト/案内で知らせる）
 
 import { doc } from '../../model/doc.js';
@@ -15,8 +17,8 @@ import { editor } from '../editor.js';
 import { hitPx, HIT_TOUCH_POINT, storageGet, storageSet, fmt } from '../../util.js';
 import { isSmooth } from '../../model/path.js';
 import { dist } from '../../geom/bezier.js';
-import { cornerSegs, cornerGeometry, maxRadius, planFillet, applyFillet } from '../../geom/fillet.js';
-import { ovSquare, ovCircle, ovPath } from '../overlay.js';
+import { cornerSegs, cornerGeometry, maxRadius, planFillet, applyFillet, radiusFromTangentPoint } from '../../geom/fillet.js';
+import { ovSquare, ovCircle, ovPath, ovLine } from '../overlay.js';
 import { toast } from '../../ui/toast.js';
 import { t } from '../../i18n.js';
 
@@ -31,12 +33,13 @@ function loadR() {
 export const filletState = { r: loadR() };
 
 let hover = null;      // マウスのホバー中の角 { pid, i }
-let pinned = null;     // タップで選んだ角（タッチ）
-let drag = null;
+let pinned = null;     // クリック/タップで固定した角 { pid, i }
+let drag = null;       // { kind:'corner'|'center'|'in'|'out'|'empty', c, off, sx, sy, moved, touch, dbl(2回目の押下) }
 let planCache = null;
+let touchUi = false;   // 直近の操作がタッチか（ハンドルの見た目を大きくする）
 
 const $ = (id) => document.getElementById(id);
-const active = () => (drag ? drag.c : (hover || pinned));
+const active = () => (drag && drag.c ? drag.c : (pinned || hover));
 const same = (a, b) => (!a && !b) || (a && b && a.pid === b.pid && a.i === b.i);
 
 function setR(r) {
@@ -140,6 +143,45 @@ export function initFilletUi() {
   editor.on((what) => { if (what === 'lang' || what === 'tool') refreshInfo(); });
 }
 
+// 固定された角のハンドル（角・接点2つ・円の中心）のうち、ポインターに最も近いもの。なければ null
+//   返り値: { kind:'corner'|'in'|'out'|'center', p:[x,y] }
+function hitHandle(ev) {
+  if (!pinned) return null;
+  const path = doc.getPath(pinned.pid);
+  const a = path && path.anchors[pinned.i];
+  const pl = curPlan();
+  if (!a || !pl || !pl.ok) return null;
+  const R = hitPx(ev, 12, HIT_TOUCH_POINT) * editor.view.px(1);
+  const cands = [
+    { kind: 'corner', p: a.p }, { kind: 'in', p: pl.pIn }, { kind: 'out', p: pl.pOut }, { kind: 'center', p: pl.center },
+  ];
+  let best = null, bd = Infinity;
+  for (const c of cands) {
+    const d = dist(ev.pt, c.p);
+    if (d <= R && d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+
+// ドラッグ中のポインター位置 pt から半径を決めて入力欄とプレビューを更新する
+function dragRadius(d, pt) {
+  const path = doc.getPath(d.c.pid);
+  const cs = path && cornerSegs(path, d.c.i);
+  if (!cs) return;
+  const g = cornerGeometry(cs.inSeg, cs.outSeg);
+  if (!g.ok) return;
+  const q = [pt[0] + d.off[0], pt[1] + d.off[1]];   // つかんだ点とポインターのずれを保つ
+  let r;
+  if (d.kind === 'in' || d.kind === 'out') r = radiusFromTangentPoint(cs.inSeg, cs.outSeg, d.kind, q);
+  else r = dist(q, g.P) * Math.sin(g.alpha / 2);    // 円の中心(角から r/sin(α/2) のところ)がポインターに付いてくる
+  if (r == null) return;
+  const rMax = maxRadius(cs.inSeg, cs.outSeg, g);
+  r = Math.round(r * 10) / 10;
+  if (r > rMax) r = Math.floor(rMax * 10) / 10;
+  setR(Math.max(RMIN, r));
+  invalidate();
+}
+
 export const filletTool = {
   id: 'fillet',
 
@@ -148,51 +190,57 @@ export const filletTool = {
   reset() { hover = null; pinned = null; drag = null; planCache = null; refreshInfo(); },
 
   hover(ev) {
+    touchUi = ev.type === 'touch';
     const a = findAnchor(ev);
     const h = a && a.kind === 'corner' ? { pid: a.pid, i: a.i } : null;
     if (!same(h, hover)) { hover = h; invalidate(); }
   },
 
   down(ev) {
+    touchUi = ev.type === 'touch';
+    const touch = touchUi;
+    // 1. 固定された角のハンドル（角の選び直し・空きタップより優先）
+    const h = hitHandle(ev);
+    if (h) {
+      // 角の 2 回目の押下 = ダブルクリック候補。動かさずに離したときだけ適用（そのまま半径ドラッグを始めても適用しない）
+      drag = { kind: h.kind, c: pinned, off: [h.p[0] - ev.pt[0], h.p[1] - ev.pt[1]], sx: ev.sx, sy: ev.sy, moved: false, touch, dbl: h.kind === 'corner' && ev.isDouble };
+      return;
+    }
+    // 2. 角のアンカー: 固定する（固定済みの角のダブルクリックは適用）
     const a = findAnchor(ev);
-    if (!a) { if (pinned || hover) { pinned = null; hover = null; invalidate(); } return; }
-    if (a.kind !== 'corner') { toast(a.kind === 'end' ? t('toast.filletEnd') : t('toast.notCorner')); return; }
-    const c = { pid: a.pid, i: a.i };
-    const wasPinned = same(pinned, c);
-    pinned = c;
-    hover = null;
-    drag = { c, sx: ev.sx, sy: ev.sy, moved: false, touch: ev.type === 'touch', wasPinned };
-    invalidate();
+    if (a) {
+      if (a.kind !== 'corner') { toast(a.kind === 'end' ? t('toast.filletEnd') : t('toast.notCorner')); return; }
+      const c = { pid: a.pid, i: a.i };
+      const dbl = ev.isDouble && same(pinned, c);
+      const P = doc.getPath(c.pid).anchors[c.i].p;
+      pinned = c;
+      hover = null;
+      drag = { kind: 'corner', c, off: [P[0] - ev.pt[0], P[1] - ev.pt[1]], sx: ev.sx, sy: ev.sy, moved: false, touch, dbl };
+      invalidate();
+      return;
+    }
+    // 3. 何もない所: 離したときに固定を外す（2本指の操作に切り替わったら外さない）
+    drag = { kind: 'empty', c: null, sx: ev.sx, sy: ev.sy, moved: false, touch };
   },
 
   move(ev) {
     const d = drag;
     if (!d) return;
-    if (!d.moved && Math.hypot(ev.sx - d.sx, ev.sy - d.sy) < 3) return;
-    d.moved = true;
-    const path = doc.getPath(d.c.pid);
-    const cs = path && cornerSegs(path, d.c.i);
-    if (!cs) return;
-    const g = cornerGeometry(cs.inSeg, cs.outSeg);
-    if (!g.ok) return;
-    // 円の中心(角から r/sin(α/2) のところ)がポインターに付いてくるように半径を決める
-    let r = dist(ev.pt, g.P) * Math.sin(g.alpha / 2);
-    const rMax = maxRadius(cs.inSeg, cs.outSeg, g);
-    r = Math.round(r * 10) / 10;
-    if (r > rMax) r = Math.floor(rMax * 10) / 10;
-    setR(Math.max(RMIN, r));
-    invalidate();
+    if (!d.moved) {
+      const thr = d.kind === 'corner' ? (d.touch ? 8 : 4) : d.kind === 'empty' ? 6 : 3;   // 角をタップしただけで半径が動かないように
+      if (Math.hypot(ev.sx - d.sx, ev.sy - d.sy) < thr) return;
+      d.moved = true;
+    }
+    if (d.kind !== 'empty') dragRadius(d, ev.pt);
   },
 
+  // 離しても適用はしない（適用は「適用」ボタン / Enter / ダブルクリック）
   up() {
     const d = drag;
     drag = null;
-    if (!d) return;
-    if (d.moved) { filletApply(); return; }
-    // 動かさずに離した: タッチの最初のタップは「選ぶだけ」（半径を入力して適用ボタンへ）。
-    // マウスのクリック、同じ角の2回目のタップは適用
-    if (d.touch && !d.wasPinned) { invalidate(); return; }
-    filletApply();
+    if (d && d.dbl && !d.moved) { filletApply(); return; }
+    if (d && d.kind === 'empty' && !d.moved && (pinned || hover)) { pinned = null; hover = null; }
+    invalidate();
   },
 
   cancel() { drag = null; invalidate(); },
@@ -213,6 +261,11 @@ export const filletTool = {
         out.push(ovSquare(a.p, k, isCorner ? 7 : 5, { fill: '#fff', stroke: isCorner ? ORANGE : '#9fb2cf' }));
       });
     }
+    // 固定中に別の角へポインターを合わせたとき: タップで固定し直せる角を輪で示す
+    if (hover && pinned && !same(hover, pinned)) {
+      const hp = doc.getPath(hover.pid);
+      if (hp && hp.anchors[hover.i]) out.push(ovCircle(hp.anchors[hover.i].p, k, 16, { fill: 'none', stroke: ORANGE }));
+    }
     if (!tg) return out.join('');
     const path = doc.getPath(tg.pid);
     if (!path || !path.anchors[tg.i]) return out.join('');
@@ -223,13 +276,17 @@ export const filletTool = {
       return out.join('');
     }
     const C = pl.center;
+    const H = touchUi ? 18 : 12;   // ハンドルの見た目（判定は hitHandle で 12px / タッチ 22px 半径）
     out.push(`<circle cx="${fmt(C[0])}" cy="${fmt(C[1])}" r="${fmt(pl.r)}" fill="${ORANGE}" fill-opacity=".06" stroke="${ORANGE}" stroke-opacity=".7" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`);
-    out.push(ovCircle(C, k, 4, { fill: ORANGE, stroke: ORANGE }));
     const d = `M${fmt(pl.arc[0][0][0])} ${fmt(pl.arc[0][0][1])}` + pl.arc.map((s) => `C${fmt(s[1][0])} ${fmt(s[1][1])} ${fmt(s[2][0])} ${fmt(s[2][1])} ${fmt(s[3][0])} ${fmt(s[3][1])}`).join('');
     out.push(ovPath(d, { color: ORANGE, w: 3.5 }));
-    out.push(ovCircle(pl.pIn, k, 9, { fill: '#fff', stroke: ORANGE }));
-    out.push(ovCircle(pl.pOut, k, 9, { fill: '#fff', stroke: ORANGE }));
-    out.push(ovSquare(P, k, 8, { fill: ORANGE, stroke: ORANGE }));
+    // ハンドル（つかんで半径を変える）: 中心から接点への半径の線 + 接点2つ + 中心 + 角
+    out.push(ovLine(C, pl.pIn, { color: ORANGE, w: 1, dash: '3 3' }));
+    out.push(ovLine(C, pl.pOut, { color: ORANGE, w: 1, dash: '3 3' }));
+    out.push(ovCircle(pl.pIn, k, H, { fill: '#fff', stroke: ORANGE }));
+    out.push(ovCircle(pl.pOut, k, H, { fill: '#fff', stroke: ORANGE }));
+    out.push(ovCircle(C, k, H - 2, { fill: ORANGE, stroke: ORANGE }));
+    out.push(ovSquare(P, k, touchUi ? 12 : 9, { fill: ORANGE, stroke: ORANGE }));
     return out.join('');
   },
 };

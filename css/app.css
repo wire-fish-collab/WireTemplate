@@ -282,6 +282,10 @@ body.preview-open #printOverlay { display: flex; }
   background: #fff; color: #222; font-size: 1em; min-height: 32px;
 }
 .pb-corr b { color: #ffd479; }
+.pb-corr button {
+  border: none; border-radius: 6px; padding: 6px 12px; min-height: 32px; background: rgba(255,255,255,.16); color: #fff;
+}
+.pb-margin input { width: 5em; }
 .pb-actions { display: flex; gap: 8px; }
 .pb-actions button { border: none; border-radius: 8px; padding: 9px 16px; background: rgba(255,255,255,.16); color: #fff; }
 .pb-actions button.primary { background: var(--accent); font-weight: 700; }
@@ -301,8 +305,11 @@ body.preview-open #printOverlay { display: flex; }
   #printOverlay { display: block !important; position: static; background: #fff; }
   #printBar { display: none !important; }
   #printScroll { overflow: visible; padding: 0; }
+  /* ページ枠は安全域より低く(print.js: PAGE_SLACK)、はみ出しは切って、枠の途中で改ページしない
+     → 端末が余白やヘッダーを足しても 2 枚目に溢れにくい */
   #printRoot .print-page {
-    margin: 0; box-shadow: none; break-after: page; page-break-after: always;
+    margin: 0; box-shadow: none; overflow: hidden; position: relative;
+    break-after: page; page-break-after: always; break-inside: avoid; page-break-inside: avoid;
   }
   #printRoot .print-page:last-child { break-after: auto; page-break-after: auto; }
   #printRoot .print-page > svg { display: block; }

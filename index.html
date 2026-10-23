@@ -175,7 +175,7 @@
           <label class="row"><span data-i18n="page.size"></span><select id="inPaper"></select></label>
           <label class="row"><span data-i18n="page.orient"></span>
             <select id="inOrient"><option value="portrait" data-i18n="page.portrait"></option><option value="landscape" data-i18n="page.landscape"></option></select></label>
-          <label class="row"><span data-i18n="page.margin"></span><span class="inl"><input id="inMargin" type="number" step="1" min="15" max="50" inputmode="decimal"> mm</span></label>
+          <label class="row"><span data-i18n="page.margin"></span><span class="inl"><input id="inMargin" type="number" step="1" min="3" max="50" inputmode="decimal"> mm</span></label>
           <p class="hint" data-i18n="page.marginHint"></p>
         </details>
 
@@ -362,6 +362,15 @@
           <input id="printMeasured" type="number" value="100" min="80" max="120" step="0.1" inputmode="decimal"> mm</label>
         <b id="printCorr"></b>
         <span class="notice" data-i18n="print.corr.hint"></span>
+      </div>
+      <div class="pb-corr pb-margin">
+        <b data-i18n="print.margin.label"></b>
+        <label><span data-i18n="print.margin.lr"></span>
+          <input id="printMarginLR" type="number" min="3" max="40" step="1" inputmode="decimal"> mm</label>
+        <label><span data-i18n="print.margin.tb"></span>
+          <input id="printMarginTB" type="number" min="3" max="40" step="1" inputmode="decimal"> mm</label>
+        <button id="printMarginReset" type="button" data-i18n="print.margin.reset"></button>
+        <span class="notice" data-i18n="print.margin.hint"></span>
       </div>
     </div>
     <div class="pb-actions">

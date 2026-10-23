@@ -174,6 +174,37 @@ export function maxRadius(inSeg, outSeg, g = cornerGeometry(inSeg, outSeg)) {
   return lo;
 }
 
+// 接点を角から d だけ離した（直線どうしの角）ときの半径。r = d·tan(α/2)（α は内角 rad）
+export const radiusFromTangentDist = (alpha, d) => Math.max(0, d) * Math.tan(alpha / 2);
+
+// 接点のハンドルをポインター pt までドラッグしたときの半径（0 ～ 最大半径に丸める）。
+//   which = 'in'（inSeg 側の接点）| 'out'（outSeg 側の接点）
+//   直線どうし: 角からポインターを辺へ射影した距離 d から r = d·tan(α/2)
+//   曲線を含む: ポインターをそのセグメントへ射影した位置(パラメータ t*)を目標に、
+//     接点のパラメータがそれに一致する半径を二分法で探す（接点は半径とともに角から遠ざかる）
+// 丸められない角なら null
+export function radiusFromTangentPoint(inSeg, outSeg, which, pt) {
+  const g = cornerGeometry(inSeg, outSeg);
+  if (!g.ok) return null;
+  const rMax = maxRadius(inSeg, outSeg, g);
+  if (isStraightSeg(inSeg) && isStraightSeg(outSeg)) {
+    const dir = which === 'in' ? g.u : g.v;
+    const d = dot([pt[0] - g.P[0], pt[1] - g.P[1]], dir);
+    return Math.min(rMax, radiusFromTangentDist(g.alpha, d));
+  }
+  const seg = which === 'in' ? inSeg : outSeg;
+  const tStar = nearestOnCubic(...seg, pt).t;
+  const target = which === 'in' ? 1 - tStar : tStar;   // 角からの進み具合（0=角, 1=反対側の端）
+  let lo = 0, hi = rMax;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    const sol = solveCenter(inSeg, outSeg, g, mid);
+    const prog = sol ? (which === 'in' ? 1 - sol.tIn : sol.tOut) : Infinity;
+    if (prog < target) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
 // 半径 r で丸める計画。
 //   失敗: { ok:false, reason }
 //   成功: { ok:true, r（実際の半径）, req（要求値）, rMax, clamped, center, alpha, tIn, tOut, pIn, pOut, arc:[3次ベジェ…], sweep }

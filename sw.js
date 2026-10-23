@@ -8,7 +8,7 @@
 //   一覧は tools/build-sw-list.py がファイルツリーから作り直す（BEGIN/END の間だけ書き換わる）。
 // ・install の取得は HTTP キャッシュを通さない（cache: 'reload'）ので、Pages の max-age で古いファイルを拾わない。
 
-const CACHE = 'wt-v2';
+const CACHE = 'wt-v3';
 
 // BEGIN PRECACHE
 const PRECACHE = [

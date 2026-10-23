@@ -6,8 +6,10 @@
 //   ・押したままドラッグすると、挿入したアンカーをそのまま動かせる（押してから離すまでが Undo 1回分）
 //   ・挿入したアンカーは選択状態になるので、点編集ツールに切り替えてすぐ動かせる
 //   ・タッチにはホバーが無いので、タップした位置の最寄りの線に挿入する
+//   ・ツールが有効な間は全パスのアンカーを小さな四角（白塗り・パスの色の枠。タッチは少し大きく）で
+//     表示し、ポインターを合わせた線のアンカーは強調する。挿入した直後のアンカーは青で目立たせる
 // アンカー削除:
-//   ・ポインターを合わせたアンカーを強調表示。クリック/タップで削除
+//   ・全パスのアンカーを同じ四角で表示。ポインターを合わせたアンカーは赤で強調。クリック/タップで削除
 //   ・開いたパスは2点、閉じたパスは3点より減らせない（トーストで知らせて何もしない）
 //   ・隣のアンカーの外側のハンドルは残す（形は隣どうしを直接つなぐ形になる）
 
@@ -23,10 +25,29 @@ import { t } from '../../i18n.js';
 
 const RED = '#dc2626';
 const clone = (o) => JSON.parse(JSON.stringify(o));
+let touchUi = false;   // 直近の操作がタッチか（アンカーの四角を少し大きくする）
+
+// 追加/削除ツールで全パスのアンカーを見せる。hotPid のパスは強調、lastA（アンカーのオブジェクト）は青で目立たせる。
+// skip は描かないアンカー（削除ツールのホバー中のものを別に描くため）
+function overlayAnchors(k, { hotPid = null, lastA = null, skip = null } = {}) {
+  const out = [];
+  const base = touchUi ? 11 : 8;
+  for (const p of doc.paths) {
+    const hot = hotPid === p.id;
+    for (const a of p.anchors) {
+      if (a === skip) continue;
+      if (a === lastA) out.push(ovSquare(a.p, k, base + 5, { fill: BLUE, stroke: '#fff' }));
+      else if (hot) out.push(ovSquare(a.p, k, base + 3, { fill: '#eaf1ff', stroke: BLUE }));
+      else out.push(ovSquare(a.p, k, base, { fill: '#fff', stroke: p.color || '#444' }));
+    }
+  }
+  return out;
+}
 
 // ── 追加ツール ──
 let addHover = null;   // { path, r: {segIndex,t,pt,d} } | null
 let addDrag = null;
+let addLast = null;    // 直前に挿入したアンカー { pid, a }（a はアンカーのオブジェクト。Undo 等で状態が入れ替わると見つからず、強調されなくなる）
 
 // 指の位置/ポインターに近い線上の点（全パス対象）。アンカーのすぐ近くは除く
 function findLinePoint(ev) {
@@ -54,18 +75,21 @@ export const addAnchorTool = {
   id: 'addanchor',
 
   hover(ev) {
+    touchUi = ev.type === 'touch';
     const h = findLinePoint(ev);
     const same = (!h && !addHover) || (h && addHover && h.path === addHover.path && dist(h.r.pt, addHover.r.pt) < 1e-9);
     if (!same) { addHover = h; editor.requestRender(); }
   },
 
   down(ev) {
+    touchUi = ev.type === 'touch';
     const h = findLinePoint(ev);
     addHover = null;
     if (!h) { editor.requestRender(); return; }
     const idx = insertAnchor(h.path, h.r.segIndex, h.r.t);
     editor.setSel([h.path.id]);
     editor.setAnchorSel([{ pid: h.path.id, i: idx }]);
+    addLast = { pid: h.path.id, a: h.path.anchors[idx] };
     doc.notify('change');
     addDrag = { pid: h.path.id, i: idx, start: h.r.pt, orig: clone(h.path.anchors[idx]), sx: ev.sx, sy: ev.sy, moved: false };
   },
@@ -97,12 +121,14 @@ export const addAnchorTool = {
     editor.requestRender();
   },
 
-  reset() { addDrag = null; addHover = null; },
-  deactivate() { addDrag = null; addHover = null; },
+  reset() { addDrag = null; addHover = null; addLast = null; },
+  deactivate() { addDrag = null; addHover = null; addLast = null; },
 
   overlay(k) {
-    const out = [];
+    const lastP = addLast && doc.getPath(addLast.pid);
+    const lastA = lastP && lastP.anchors.includes(addLast.a) ? addLast.a : null;
     const h = addHover;
+    const out = overlayAnchors(k, { hotPid: h ? h.path.id : null, lastA });
     if (h && !addDrag) {
       out.push(ovPath(pathToD(h.path), { w: 1, opacity: 0.55 }));
       const p = h.r.pt, s = 7 * k;
@@ -154,6 +180,7 @@ export const delAnchorTool = {
   id: 'delanchor',
 
   hover(ev) {
+    touchUi = ev.type === 'touch';
     const h = findAnchor(ev);
     const key = h ? `${h.pid}:${h.i}` : '';
     const cur = delHover ? `${delHover.pid}:${delHover.i}` : '';
@@ -161,6 +188,7 @@ export const delAnchorTool = {
   },
 
   down(ev) {
+    touchUi = ev.type === 'touch';
     const h = findAnchor(ev);
     delHover = null;
     if (!h) { editor.requestRender(); return; }
@@ -171,20 +199,15 @@ export const delAnchorTool = {
   deactivate() { delHover = null; },
 
   overlay(k) {
-    const out = [];
-    // 手がかりとして全パスのアンカーを小さく見せる。ホバー中のものは赤で大きく
-    for (const p of doc.paths) {
-      p.anchors.forEach((a, i) => {
-        const hot = delHover && delHover.pid === p.id && delHover.i === i;
-        if (hot) {
-          out.push(ovPath(pathToD(p), { w: 1, opacity: 0.55, color: RED }));
-          out.push(ovSquare(a.p, k, 12, { fill: '#fee2e2', stroke: RED }));
-          const s = 4 * k;
-          out.push(ovLine([a.p[0] - s, a.p[1]], [a.p[0] + s, a.p[1]], { color: RED, w: 1.8 }));
-        } else {
-          out.push(ovSquare(a.p, k, 6, { fill: '#fff', stroke: '#8aa3cc' }));
-        }
-      });
+    const hotP = delHover ? doc.getPath(delHover.pid) : null;
+    const hotA = hotP ? hotP.anchors[delHover.i] : null;
+    const out = overlayAnchors(k, { hotPid: hotP ? hotP.id : null, skip: hotA });
+    // ホバー中のアンカーは赤で大きく（クリックで削除される点）
+    if (hotP && hotA) {
+      out.push(ovPath(pathToD(hotP), { w: 1, opacity: 0.55, color: RED }));
+      out.push(ovSquare(hotA.p, k, touchUi ? 16 : 12, { fill: '#fee2e2', stroke: RED }));
+      const s = 4 * k;
+      out.push(ovLine([hotA.p[0] - s, hotA.p[1]], [hotA.p[0] + s, hotA.p[1]], { color: RED, w: 1.8 }));
     }
     return out.join('');
   },
