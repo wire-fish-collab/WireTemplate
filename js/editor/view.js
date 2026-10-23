@@ -42,8 +42,11 @@ export class View {
     svg.addEventListener('pointerdown', (e) => this._down(e));
     svg.addEventListener('pointermove', (e) => this._move(e));
     svg.addEventListener('pointerup', (e) => this._up(e));
+    // ブラウザ都合の中断（pointercancel / キャプチャ喪失）は「取り消し」ではなく、
+    // 最後に分かっている位置で操作を確定する。Safari などでは lostpointercapture が
+    // pointerup より先に届くことがあり、取り消し扱いだと離した瞬間に移動が元に戻ってしまう。
     svg.addEventListener('pointercancel', (e) => this._up(e, true));
-    svg.addEventListener('lostpointercapture', (e) => { if (this.pointers.has(e.pointerId) && !e.buttons) this._up(e, true); });
+    svg.addEventListener('lostpointercapture', (e) => { if (this.pointers.has(e.pointerId)) this._up(e, true); });
     svg.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
     svg.addEventListener('contextmenu', (e) => e.preventDefault());
     new ResizeObserver(() => this._resized()).observe(svg);
@@ -131,6 +134,7 @@ export class View {
       this._lastTap = null;
     } else this._lastTap = { t: now, sx: ev.sx, sy: ev.sy };
     this.mode = 'tool';
+    this._lastEv = ev;
     this.handlers.down(ev);
   }
 
@@ -150,7 +154,7 @@ export class View {
       this._panLast = { x: e.clientX, y: e.clientY };
       return;
     }
-    if (this.mode === 'tool') { this.handlers.move(this._norm(e)); return; }
+    if (this.mode === 'tool') { this._lastEv = this._norm(e); this.handlers.move(this._lastEv); return; }
     if (this.mode === 'idle' && this.pointers.size === 0) this.handlers.hover(this._norm(e));
   }
 
@@ -159,8 +163,10 @@ export class View {
     this.pointers.delete(e.pointerId);
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* 無視 */ }
     if (this.mode === 'tool') {
-      if (cancelled) this.handlers.cancel(); else this.handlers.up(this._norm(e));
+      // 中断時のイベントは座標が当てにならないので、直前の move/down の位置を使う
+      this.handlers.up(cancelled && this._lastEv ? this._lastEv : this._norm(e));
     }
+    this._lastEv = null;
     if (this.mode === 'gesture' && this.pointers.size < 2) { this._pinch = null; this.mode = 'wait'; }
     if (this.pointers.size === 0) {
       this.mode = 'idle'; this._panLast = null;
