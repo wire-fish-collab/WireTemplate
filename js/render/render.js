@@ -33,20 +33,23 @@ function textObjLayout(tx) {
 }
 export { textObjLayout };
 
-// opts: { gray: 印刷用にパスをグレーにする }
-export function renderContent(doc, opts = {}) {
-  const out = [];
+// 要素ごとの SVG 断片に分けて返す: { paths, texts, annots, title, summary }（それぞれ文字列の配列）
+// opts: { gray: 印刷用にパスをグレーにする, ids: パスに id / data-wt-label / data-wt-stroke を付ける（SVG書き出し用） }
+export function renderParts(doc, opts = {}) {
+  const P = { paths: [], texts: [], annots: [], title: [], summary: [] };
   // 1) パス（実際の線幅で描く）
   for (const p of doc.paths) {
     if (p.anchors.length < 1) continue;
     const col = opts.gray ? PRINT_GRAY : p.color;
-    out.push(`<path d="${pathToD(p)}" fill="none" stroke="${col}" stroke-width="${fmt(p.strokeMm, 3)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    const idAttr = opts.ids
+      ? ` id="wt_p_${esc(p.label || p.id)}" data-wt-label="${esc(p.label || '')}" data-wt-stroke="${fmt(p.strokeMm, 3)}"` : '';
+    P.paths.push(`<path${idAttr} d="${pathToD(p)}" fill="none" stroke="${col}" stroke-width="${fmt(p.strokeMm, 3)}" stroke-linecap="round" stroke-linejoin="round"/>`);
   }
   // 2) 自由テキスト
   for (const tx of doc.texts) {
     const L = textObjLayout(tx);
     const tsp = L.lines.map((l, i) => `<tspan x="${fmt(tx.x)}" dy="${i === 0 ? 0 : fmt(tx.size * 1.25)}">${esc(l)}</tspan>`).join('');
-    out.push(`<text x="${fmt(tx.x)}" y="${fmt(tx.y)}" font-size="${fmt(tx.size)}" fill="${tx.color || INK}">${tsp}</text>`);
+    P.texts.push(`<text x="${fmt(tx.x)}" y="${fmt(tx.y)}" font-size="${fmt(tx.size)}" fill="${tx.color || INK}">${tsp}</text>`);
   }
   // 3) 注記（記号・長さ・太さ）と引出線
   for (const p of doc.paths) {
@@ -54,26 +57,32 @@ export function renderContent(doc, opts = {}) {
     const L = annotLayout(p, doc);
     const lead = annotLeader(p, L);
     if (lead) {
-      out.push(`<line x1="${fmt(lead.from[0])}" y1="${fmt(lead.from[1])}" x2="${fmt(lead.to[0])}" y2="${fmt(lead.to[1])}" stroke="#888" stroke-width="0.2" stroke-dasharray="1.2 1"/>`);
+      P.annots.push(`<line x1="${fmt(lead.from[0])}" y1="${fmt(lead.from[1])}" x2="${fmt(lead.to[0])}" y2="${fmt(lead.to[1])}" stroke="#888" stroke-width="0.2" stroke-dasharray="1.2 1"/>`);
     }
-    const rest = L.parts.length ? '  ' + L.parts.join('  ') : '';
-    out.push(`<text x="${fmt(L.x)}" y="${fmt(L.y)}" font-size="${fmt(L.size)}" fill="${INK}"><tspan font-weight="700">${esc(L.label)}</tspan>${esc(rest)}</text>`);
+    const rest = L.parts.length ? '  ' + L.parts.join('  ') : '';
+    P.annots.push(`<text x="${fmt(L.x)}" y="${fmt(L.y)}" font-size="${fmt(L.size)}" fill="${INK}"><tspan font-weight="700">${esc(L.label)}</tspan>${esc(rest)}</text>`);
   }
   // 4) タイトルブロック
   const T = titleLayout(doc);
   if (T) {
-    out.push('<g>');
-    for (const l of T.lines) out.push(textEl(T.x, T.y + l.by, l.size, l.text, { weight: l.weight, fill: l.color }));
-    out.push('</g>');
+    P.title.push('<g>');
+    for (const l of T.lines) P.title.push(textEl(T.x, T.y + l.by, l.size, l.text, { weight: l.weight, fill: l.color }));
+    P.title.push('</g>');
   }
   // 5) 一覧表
   const S = summaryLayout(doc);
   if (S) {
-    out.push(`<g><rect x="${fmt(S.x)}" y="${fmt(S.y)}" width="${fmt(S.w)}" height="${fmt(S.h)}" fill="#fff" stroke="#999" stroke-width="0.25"/>`);
-    for (const it of S.items) out.push(textEl(S.x + it.x, S.y + it.y, it.size, it.text, { weight: it.weight || 400, anchor: it.anchor || 'start' }));
-    out.push('</g>');
+    P.summary.push(`<g><rect x="${fmt(S.x)}" y="${fmt(S.y)}" width="${fmt(S.w)}" height="${fmt(S.h)}" fill="#fff" stroke="#999" stroke-width="0.25"/>`);
+    for (const it of S.items) P.summary.push(textEl(S.x + it.x, S.y + it.y, it.size, it.text, { weight: it.weight || 400, anchor: it.anchor || 'start' }));
+    P.summary.push('</g>');
   }
-  return out.join('');
+  return P;
+}
+
+// 画面・印刷用: 断片を順につないだ 1 本の文字列
+export function renderContent(doc, opts = {}) {
+  const P = renderParts(doc, opts);
+  return [...P.paths, ...P.texts, ...P.annots, ...P.title, ...P.summary].join('');
 }
 
 // 配置済みの要素の外接矩形一覧 [{kind, id, rect}]（rect は線幅込み）

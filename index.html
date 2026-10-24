@@ -211,7 +211,7 @@
   </div>
 </div>
 
-<input type="file" id="fileProject" accept=".json,application/json" hidden>
+<input type="file" id="fileProject" accept=".json,application/json,.svg,image/svg+xml" hidden>
 <input type="file" id="fileSvg" accept=".svg,image/svg+xml" multiple hidden>
 <input type="file" id="filePhoto" accept="image/*,.heic,.heif" hidden>
 <div id="toast" role="status"></div>
@@ -280,6 +280,12 @@
       <h3 data-i18n="help.ai.title"></h3>
       <p data-i18n="help.ai.body"></p>
 
+      <h3 data-i18n="help.save.title"></h3>
+      <p data-i18n="help.save.body"></p>
+
+      <h3 data-i18n="help.svg.title"></h3>
+      <p data-i18n="help.svg.body"></p>
+
       <h3 data-i18n="help.install.title"></h3>
       <ul class="help-list">
         <li data-i18n="help.install.ios"></li>
@@ -309,6 +315,7 @@
         <label class="radio"><input type="radio" name="impDpi" value="96"><span data-i18n="imp.dpi96"></span></label>
         <label class="row"><span data-i18n="imp.scale"></span><span class="inl"><input id="impPct" type="number" value="100" min="1" max="100000" step="5" inputmode="decimal"> %</span></label>
         <label class="row chk"><input id="impFit" type="checkbox"><span data-i18n="imp.fit"></span></label>
+        <label class="row chk" id="impTextsRow" hidden><input id="impTexts" type="checkbox" checked><span data-i18n="imp.texts"></span></label>
         <div id="impResult" class="info"></div>
         <div class="modal-actions"><button id="impCancel" data-i18n="common.cancel"></button><button id="impOk" class="primary" data-i18n="imp.ok"></button></div>
       </div>
@@ -369,12 +376,16 @@
           <input id="printMarginLR" type="number" min="3" max="40" step="1" inputmode="decimal"> mm</label>
         <label><span data-i18n="print.margin.tb"></span>
           <input id="printMarginTB" type="number" min="3" max="40" step="1" inputmode="decimal"> mm</label>
+        <label><span data-i18n="print.margin.slack"></span>
+          <input id="printSlack" type="number" min="0" max="30" step="1" inputmode="decimal"> mm</label>
         <button id="printMarginReset" type="button" data-i18n="print.margin.reset"></button>
         <span class="notice" data-i18n="print.margin.hint"></span>
+        <span class="notice" data-i18n="print.margin.slackhint"></span>
       </div>
     </div>
     <div class="pb-actions">
       <button id="printGo" class="primary" data-i18n="print.go"></button>
+      <button id="printTest" type="button" data-i18n="print.test.go"></button>
       <button id="printClose" data-i18n="common.close"></button>
     </div>
   </div>

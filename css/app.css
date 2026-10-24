@@ -300,15 +300,20 @@ body.preview-open #printOverlay { display: flex; }
   #printRoot .print-page > svg { width: 100% !important; height: auto !important; display: block; }
 }
 @media print {
+  /* 余白は @page だけに任せる。ここに隠れたオフセットがあると、iOS ではその分だけ下が 2 枚目に溢れる */
+  html, body, #printOverlay, #printScroll, #printRoot { margin: 0; padding: 0; }
   html, body { height: auto; overflow: visible; background: #fff; }
   body > *:not(#printOverlay) { display: none !important; }
-  #printOverlay { display: block !important; position: static; background: #fff; }
-  #printBar { display: none !important; }
-  #printScroll { overflow: visible; padding: 0; }
-  /* ページ枠は安全域より低く(print.js: PAGE_SLACK)、はみ出しは切って、枠の途中で改ページしない
-     → 端末が余白やヘッダーを足しても 2 枚目に溢れにくい */
+  #printOverlay { display: block !important; position: static; background: #fff; width: auto; height: auto; }
+  /* 印刷するのは #printRoot の各ページだけ（バーなどは出さない） */
+  #printOverlay > *:not(#printScroll) { display: none !important; }
+  #printScroll { display: block; overflow: visible; padding: 0; height: auto; }
+  #printScroll > *:not(#printRoot) { display: none !important; }
+  #printRoot { display: block; }
+  /* ページ枠(ページ箱)は安全域より下端の予備(print.js / safe.js: slack)だけ低く、はみ出しは切って、
+     枠の途中で改ページしない → 端末が余白やヘッダーを足しても 2 枚目に溢れにくい */
   #printRoot .print-page {
-    margin: 0; box-shadow: none; overflow: hidden; position: relative;
+    display: block; margin: 0; padding: 0; box-shadow: none; overflow: hidden; position: relative;
     break-after: page; page-break-after: always; break-inside: avoid; page-break-inside: avoid;
   }
   #printRoot .print-page:last-child { break-after: auto; page-break-after: auto; }

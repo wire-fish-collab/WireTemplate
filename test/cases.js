@@ -6,7 +6,8 @@
 
 import { cubicLength, flattenCubic, polylineLength, splitCubic, cubicBBox, cubicPoint, nearestOnCubic } from '../js/geom/bezier.js';
 import { arcToCubics, parsePathD } from '../js/io/pathd.js';
-import { importSvg, layoutImported, boundsOf } from '../js/io/svgimport.js';
+import { importSvg, layoutImported, boundsOf, parseSvgText, finalizeImport, applyWireTemplateImport } from '../js/io/svgimport.js';
+import { saveFile, isTouchDevice } from '../js/io/savefile.js';
 import { nearestGauge, awgDiameter } from '../js/geom/gauge.js';
 import { shelfPack, alignDeltas, distributeDeltas } from '../js/geom/pack.js';
 import { pathLength, pathBBox, insertAnchor, makePath, circlePath, toggleSmooth, isSmooth, reversePath } from '../js/model/path.js';
@@ -28,9 +29,11 @@ import { polylinePath, nearestOnPath } from '../js/model/path.js';
 import {
   safeArea, pageMargins, contentBox, designArea, correctionFactor, clampMeasured, planSinglePage,
   getSafe, defaultSafe, isIOSDevice, clampSafe, SAFE_DEFAULT, SAFE_MIN, SAFE_MAX, PAGE_SLACK, MIN_MARGIN, DEFAULT_MARGIN,
+  pageBox, clampSlack, slackOf, SLACK_MAX, SLACK_DEFAULT_IOS,
 } from '../js/print/safe.js';
-import { planPages, TILE, correctionPercent } from '../js/print/print.js';
+import { planPages, TILE, correctionPercent, buildTestPage } from '../js/print/print.js';
 import { contentBounds } from '../js/render/render.js';
+import { estimateTextWidth } from '../js/util.js';
 
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
 const S0 = { left: 15, right: 15, top: 20, bottom: 20 };   // 標準の安全余白（端末の保存値に左右されないよう、テストでは明示的に渡す）
@@ -205,6 +208,147 @@ export async function runAll(report, loadFixture) {
     check('fit: 余白内に収まる', s < 1 && bb.maxX - bb.minX <= 190.0001, `s=${s.toFixed(3)} w=${(bb.maxX - bb.minX).toFixed(2)}`);
   });
 
+  // ── SVG の文字（<text>）読み込み ──
+  await safe('SVG読込: 文字（Illustrator 形式: <style> のクラスと matrix）', async () => {
+    const r = importSvg(await loadFixture('text_illustrator.svg'));
+    check('パス1本・文字2個', r.paths.length === 1 && r.texts.length === 2, `p=${r.paths.length} t=${r.texts.length}`);
+    const a = r.texts[0], k = 25.4 / 72;
+    check('2つの tspan（y が違う）は改行つきの 1 つのテキスト', a && a.text === 'Hello\nWorld', JSON.stringify(a));
+    check('位置は matrix(…20 30) を 72dpi で mm 換算', a && close(a.x, 20 * k, 1e-3) && close(a.y, 30 * k, 1e-3), `${a.x},${a.y}`);
+    check('font-size:12px（クラス .st2）→ 12 × 25.4/72 = 4.23mm', a && close(a.size, 12 * k, 0.01), a.size);
+    const b = r.texts[1];
+    check('入れ子の g transform: translate(50 100) scale(2) + matrix(.. 10 20)', b && b.text === 'Big' && close(b.x, (50 + 2 * 10) * k, 1e-3) && close(b.y, (100 + 2 * 20) * k, 1e-3), JSON.stringify(b));
+    check('拡大率が font-size にも掛かる（17 × 2 × 25.4/72）と塗りの色', b && close(b.size, 34 * k, 0.01) && b.color === '#ff0000', JSON.stringify(b));
+    const r0 = importSvg(await loadFixture('text_illustrator.svg'), { texts: false });
+    check('texts:false なら文字は読まない（件数は textCount に残る）', r0.texts.length === 0 && r0.textCount === 2 && r0.paths.length === 1);
+    // 配置: 文字も含めて用紙の中央へ。同じ変換が掛かる
+    const pg = { size: 'A4', orient: 'portrait', margin: 20 };
+    const bbBefore = boundsOf(r.paths, r.texts);
+    layoutImported(r.paths, pg, { fit: false }, r.texts);
+    const bbAfter = boundsOf(r.paths, r.texts);
+    check('layoutImported: 文字ごと用紙の中央（大きさは変わらない）', close((bbAfter.minX + bbAfter.maxX) / 2, 105, 1e-6) && close(bbAfter.maxX - bbAfter.minX, bbBefore.maxX - bbBefore.minX, 1e-6));
+  });
+  await safe('SVG読込: 文字（Inkscape 形式: tspan・text-anchor・dy）', async () => {
+    const r = importSvg(await loadFixture('text_inkscape.svg'));
+    check('パス1本・文字3個', r.paths.length === 1 && r.texts.length === 3, `p=${r.paths.length} t=${r.texts.length}`);
+    const a = r.texts[0];
+    check('sodipodi:role=line の tspan は 1 つの 2 行テキスト', a && a.text === 'Line one\nLine two', JSON.stringify(a));
+    check('位置は translate(10,20) + (10,20) = (20,40)mm、大きさ 5.29mm、色 #ff0000', a && close(a.x, 20, 1e-3) && close(a.y, 40, 1e-3) && close(a.size, 5.29, 0.01) && a.color === '#ff0000', JSON.stringify(a));
+    const c = r.texts[1];
+    check('text-anchor:middle → 文字幅の半分だけ左へ（x は 110 より小さく、中心が 110）', c && c.text === 'Center' && close(c.x, 110 - estimateTextWidth('Center', 8) / 2, 1e-6) && close(c.y, 70, 1e-6) && c.color === '#0000ff', JSON.stringify(c));
+    const d = r.texts[2];
+    check('dy のある tspan は次の行（font-size 属性 4）', d && d.text === 'A\nB' && close(d.size, 4, 1e-6) && close(d.x, 40, 1e-3) && close(d.y, 100, 1e-3), JSON.stringify(d));
+  });
+
+  // ── SVG 書き出し → 読み込みの往復 ──
+  await safe('SVG往復: メタデータ付きの書き出しを復元', async () => {
+    setLang('ja');
+    const d = new Doc();
+    buildDemo(d);
+    d.addText({ text: 'memo\nline2', x: 30, y: 250, size: 5, color: '#aa3300' });
+    d.settings.showSummary = true;
+    d.paths[1].annot = { dx: 5.5, dy: -12 };
+    const svg = buildSvg(d);
+    for (const id of ['wt_paths', 'wt_annotations', 'wt_title', 'wt_summary', 'wt_texts', 'wt_frame']) check(`書き出し: <g id="${id}"> がある`, svg.includes(`<g id="${id}">`));
+    check('書き出し: path に id / data-wt-label / data-wt-stroke', /<path id="wt_p_A" data-wt-label="A" data-wt-stroke="1\.6" d=/.test(svg));
+    check('書き出し: <metadata id="wiretemplate"> に CDATA の JSON（format/version）', /<metadata id="wiretemplate"><!\[CDATA\[\{"format":"wiretemplate-svg","version":1,"project":/.test(svg) && !/data:image/.test(svg));
+    const parsed = parseSvgText(svg);
+    check('素読みでも注記・枠・一覧表はパスにならない（針金4本だけ）', parsed.paths.length === 4 && parsed.paths.map((p) => p.label).join('') === 'ABCD', parsed.paths.map((p) => p.label).join());
+    check('メタデータが見つかる', parsed.wt && parsed.wt.project.paths.length === 4 && parsed.wt.project.texts.length === 1);
+    const d2 = new Doc();
+    const res = applyWireTemplateImport(d2, parsed.wt.project);
+    check('復元: 針金4本・文字1個・振り直しなし', d2.paths.length === 4 && d2.texts.length === 1 && res.relabeled === 0 && res.paths === 4 && res.texts === 1);
+    check('復元: 記号が同じ', d2.paths.map((p) => p.label).join('') === 'ABCD');
+    check('復元: 長さが元と 0.01mm 以内', d.paths.every((p, i) => close(pathLength(p), pathLength(d2.paths[i]), 0.01)));
+    check('復元: 線幅・色・閉じ・注記の位置', d.paths.every((p, i) => { const q = d2.paths[i]; return p.strokeMm === q.strokeMm && p.color === q.color && p.closed === q.closed && p.annot.dx === q.annot.dx && p.annot.dy === q.annot.dy; }));
+    check('復元: 文字の内容・位置・大きさ・色', (() => { const a = d.texts[0], b = d2.texts[0]; return a.text === b.text && a.x === b.x && a.y === b.y && a.size === b.size && a.color === b.color; })());
+    check('復元: 空の文書なら用紙・設定・タイトルも戻る', d2.page.size === d.page.size && d2.settings.showSummary === true && d2.title.title === d.title.title && d2.title.author === d.title.author && d2.title.url === d.title.url && d2.title.desc === d.title.desc);
+    check('復元: id は新しく振り直す（衝突しない）', new Set([...d2.paths, ...d2.texts].map((x) => x.id)).size === 5);
+    check('復元: 注記の文字は同じ（長さ表示が一致）', annotParts(d.paths[0], d).text === annotParts(d2.paths[0], d2).text);
+    // 記号の衝突: 既存の A〜D があれば E〜H に付け直し、タイトルは既存を優先
+    const d3 = new Doc();
+    buildDemo(d3);
+    d3.title.title = '';
+    d3.title.author = 'someone';
+    const r3 = applyWireTemplateImport(d3, parsed.wt.project);
+    check('記号が重なる: 4本とも次の空き記号 E〜H に', r3.relabeled === 4 && d3.paths.slice(4).map((p) => p.label).join('') === 'EFGH', d3.paths.map((p) => p.label).join(''));
+    check('タイトル: 空の欄だけ埋める（作者は既存のまま）', d3.title.title === d.title.title && d3.title.author === 'someone' && d3.title.url === d.title.url);
+    check('既存の文書があるときは用紙・設定は変えない', d3.settings.showSummary === false);
+    // タイトルに ]]> や < を含んでも壊れない
+    const dx = new Doc();
+    dx.addPath(circlePath(50, 50, 10));
+    dx.title.title = 'a ]]> b <c> & "d"';
+    const px = parseSvgText(buildSvg(dx));
+    check('タイトルに ]]> を含んでも往復できる', px.wt && px.wt.project.title.title === dx.title.title);
+  });
+  await safe('SVG往復: メタデータが無い（Illustrator が id を _x5F_ に直した）SVG', async () => {
+    const svg = await loadFixture('wt_illustrator.svg');
+    const parsed = parseSvgText(svg);
+    check('メタデータなし', parsed.wt === null);
+    const r = finalizeImport(parsed, {});
+    check('針金は2本だけ（枠・引出線・注記・タイトル・一覧表は読まない）', r.paths.length === 2, `n=${r.paths.length}`);
+    check('記号が戻る（wt_x5F_p_x5F_A → A、wt_x5F_p_x5F_B_1_ → B）', r.paths.map((p) => p.label).join('') === 'AB', r.paths.map((p) => p.label).join());
+    check('wt_texts の文字は文字として読む', r.texts.length === 1 && r.texts[0].text === 'Note', JSON.stringify(r.texts));
+    check('文字の位置と大きさ（72dpi）', close(r.texts[0].x, 56.69 * 25.4 / 72, 1e-3) && close(r.texts[0].size, 11.3386 * 25.4 / 72, 1e-3), JSON.stringify(r.texts[0]));
+    check('線幅は 4.5354 × 25.4/72 ≈ 1.6mm、色は #2b6cb0', close(r.paths[0].strokeMm, 1.6, 0.01) && r.paths[0].color === '#2b6cb0');
+    // 素のアンダースコア版・小文字は別: wt_p_ が無い普通のパスは記号なし
+    const plain = finalizeImport(parseSvgText(await loadFixture('rect.svg')), {});
+    check('wt_ の id が無いパスは記号なし（従来どおり自動で振る）', plain.paths.every((p) => p.label === ''));
+    // 文書へ取り込むと記号が衝突しない限り保たれる
+    const doc2 = new Doc();
+    for (const p of r.paths) doc2.addPath(p);
+    check('addPath で記号 A, B のまま', doc2.paths.map((p) => p.label).join('') === 'AB');
+  });
+
+  // ── 保存ヘルパー（保存先を選ぶ） ──
+  await safe('保存ヘルパー: picker → share → download の順で選ぶ', async () => {
+    const blob = new Blob(['{"a":1}'], { type: 'application/json' });
+    const IPHONE = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1', maxTouchPoints: 5 };
+    const MACSAFARI = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', maxTouchPoints: 0 };
+    check('タッチ端末の判定: iPhone / Android は true、Mac は false', isTouchDevice(IPHONE) && isTouchDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile', maxTouchPoints: 5 }) && !isTouchDevice(MACSAFARI) && !isTouchDevice(null));
+    const log = [];
+    const mkPicker = (err) => async (o) => {
+      log.push(['picker', o.suggestedName, JSON.stringify(o.types)]);
+      if (err) throw err;
+      return { createWritable: async () => ({ write: async (b) => log.push(['write', b.size]), close: async () => log.push(['close']) }) };
+    };
+    const dl = (b, n) => log.push(['download', n]);
+    let how = await saveFile(blob, 'x.wiretemplate.json', { mime: 'application/json', ext: '.json', env: { showSaveFilePicker: mkPicker(), navigator: IPHONE, download: dl } });
+    check('showSaveFilePicker があれば優先（名前と種類を渡して書き込む）', how === 'picker' && log[0][0] === 'picker' && log[0][1] === 'x.wiretemplate.json' && /application\/json/.test(log[0][2]) && log.some((l) => l[0] === 'write') && log.some((l) => l[0] === 'close') && !log.some((l) => l[0] === 'download'));
+    log.length = 0;
+    how = await saveFile(blob, 'x.json', { mime: 'application/json', ext: '.json', env: { showSaveFilePicker: mkPicker(Object.assign(new Error('x'), { name: 'AbortError' })), navigator: null, download: dl } });
+    check('picker のキャンセル（AbortError）は静かに終わり、ダウンロードしない', how === 'cancelled' && !log.some((l) => l[0] === 'download'));
+    log.length = 0;
+    how = await saveFile(blob, 'x.json', { mime: 'application/json', ext: '.json', env: { showSaveFilePicker: mkPicker(new Error('boom')), navigator: null, download: dl } });
+    check('picker が他のエラーならダウンロードへ', how === 'downloaded' && log.some((l) => l[0] === 'download'));
+    log.length = 0;
+    const shared = [];
+    const navOk = { ...IPHONE, canShare: (d) => d.files && d.files.length > 0 && d.files[0].type === 'image/svg+xml', share: async (d) => { shared.push(d); } };
+    how = await saveFile(new Blob(['<svg/>'], { type: 'image/svg+xml' }), 'a.svg', { mime: 'image/svg+xml', title: 'T', env: { showSaveFilePicker: null, navigator: navOk, download: dl } });
+    check('iPhone: canShare が true なら navigator.share({files,title})', how === 'shared' && shared.length === 1 && shared[0].files[0].name === 'a.svg' && shared[0].title === 'T' && !log.some((l) => l[0] === 'download'));
+    shared.length = 0;
+    const navTextOnly = { ...IPHONE, canShare: (d) => d.files[0].type === 'text/plain', share: async (d) => { shared.push(d); } };
+    how = await saveFile(blob, 'p.wiretemplate.json', { mime: 'application/json', ext: '.json', env: { showSaveFilePicker: null, navigator: navTextOnly, download: dl } });
+    check('application/json が共有できない端末では text/plain として共有（ファイル名はそのまま）', how === 'shared' && shared[0].files[0].name === 'p.wiretemplate.json' && shared[0].files[0].type === 'text/plain');
+    const navAbort = { ...IPHONE, canShare: () => true, share: async () => { throw Object.assign(new Error('c'), { name: 'AbortError' }); } };
+    log.length = 0;
+    how = await saveFile(blob, 'p.json', { mime: 'application/json', env: { showSaveFilePicker: null, navigator: navAbort, download: dl } });
+    check('共有シートのキャンセルは静かに終わる', how === 'cancelled' && !log.some((l) => l[0] === 'download'));
+    const navFail = { ...IPHONE, canShare: () => true, share: async () => { throw new Error('boom'); } };
+    how = await saveFile(blob, 'p.json', { mime: 'application/json', env: { showSaveFilePicker: null, navigator: navFail, download: dl } });
+    check('共有が他のエラーならダウンロードへ', how === 'downloaded' && log.some((l) => l[0] === 'download'));
+    log.length = 0;
+    const navMac = { ...MACSAFARI, canShare: () => true, share: async () => { shared.push('mac'); } };
+    how = await saveFile(blob, 'p.json', { mime: 'application/json', env: { showSaveFilePicker: null, navigator: navMac, download: dl } });
+    check('デスクトップ（タッチでない）は share せずダウンロード', how === 'downloaded' && !shared.includes('mac'));
+    log.length = 0;
+    how = await saveFile(blob, 'p.json', { mime: 'application/json', env: { showSaveFilePicker: null, navigator: { ...IPHONE, canShare: () => false, share: async () => { throw new Error('no'); } }, download: dl } });
+    check('canShare が false ならダウンロード', how === 'downloaded' && log.some((l) => l[0] === 'download'));
+    log.length = 0;
+    how = await saveFile(blob, 'p.json', { mime: 'application/json', env: { showSaveFilePicker: null, navigator: null, download: dl } });
+    check('どちらも無ければ従来のダウンロード', how === 'downloaded' && log[0][1] === 'p.json');
+  });
+
   // ── 規格 ──
   await safe('針金規格', () => {
     check('1.2mm → #18', nearestGauge(1.2, 'jp').n === 18);
@@ -302,10 +446,10 @@ export async function runAll(report, loadFixture) {
     buildDemo(d2);
     const svg2 = buildSvg(d2);
     check('SVG書き出し: 用紙サイズ 210x297mm と注記テキスト', /width="210mm" height="297mm"/.test(svg2) && /<text/.test(svg2));
-    check('SVG書き出しを再読み込みできる(パス数一致)', (() => {
+    check('SVG書き出しを（メタデータ無視の素読みでも）読み込める(パス数一致)', (() => {
       // 書き出した SVG を自分で読み戻す（パス数・長さの保存確認）
       const rr = importSvg(svg2);
-      return rr.paths.length >= d2.paths.length + 1; // +1 は用紙の枠（引出線も線として読まれる）
+      return rr.paths.length === d2.paths.length; // 枠・引出線・一覧表は読まれない（wt_ の id を飛ばす）
     })(), '');
   });
 
@@ -487,7 +631,7 @@ export async function runAll(report, loadFixture) {
     const IPADOS = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
     const MAC = IPADOS;
     const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
-    check('既定: iPhone / iPad は 左右15・上下25', JSON.stringify(defaultSafe(IPHONE, 5)) === '{"lr":15,"tb":25}' && defaultSafe(IPAD, 5).tb === 25);
+    check('既定: iPhone / iPad は 左右15・上下25', JSON.stringify(defaultSafe(IPHONE, 5)) === '{"lr":15,"tb":25,"slack":12}' && defaultSafe(IPAD, 5).tb === 25);
     check('既定: iPadOS(Macintosh+タッチ) も iOS 扱い、Mac(タッチなし)・Windows は 15/20',
       isIOSDevice(IPADOS, 5) && !isIOSDevice(MAC, 0) && defaultSafe(MAC, 0).tb === 20 && defaultSafe(WIN, 0).lr === 15 && defaultSafe(WIN, 10).tb === 20 && defaultSafe('', 0).tb === 20);
     check('丸め: 3〜40mm に収める。数でなければ既定のまま', clampSafe(1, 20) === SAFE_MIN && clampSafe(99, 20) === SAFE_MAX && clampSafe('12.34', 20) === 12.3 && clampSafe('', 20) === 20 && clampSafe('abc', 25) === 25 && SAFE_MIN === 3 && SAFE_MAX === 40);
@@ -531,24 +675,78 @@ export async function runAll(report, loadFixture) {
     })());
     check('ページ枠の余裕は 2mm', PAGE_SLACK === 2);
   });
+  await safe('印刷: 下端の予備（slack）', () => {
+    const A4 = { w: 210, h: 297 };
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
+    check('既定の予備: iOS 12mm・それ以外 2mm', defaultSafe(IPHONE, 5).slack === 12 && defaultSafe(WIN, 0).slack === 2 && SLACK_DEFAULT_IOS === 12 && PAGE_SLACK === 2);
+    check('予備の丸め: 0〜30、数でなければ現在値', clampSlack(-3, 2) === 0 && clampSlack(99, 2) === SLACK_MAX && clampSlack('abc', 7) === 7 && clampSlack('12.34', 2) === 12.3 && SLACK_MAX === 30);
+    check('getSafe に slack がある', typeof getSafe().slack === 'number');
+    const S12 = { ...S0, slack: 12 };
+    const bx = pageBox(A4, S12);
+    check('ページ箱 = 安全域の高さ - 予備 (180 x 245)', bx.w === 180 && bx.h === 245 && pageBox(A4, S0).h === 257 && slackOf(S0) === 0);
+    const da = designArea(A4, 1, S12);
+    check('設計範囲の高さも予備ぶん小さい', da.h === 245 && da.w === 180);
+    check('実効余白の下は 安全余白+予備', pageMargins({ margin: 3 }, S12).bottom === 32 && contentBox(A4, { margin: 3 }, S12).maxY === 265 && pageMargins({ margin: 3 }, S12).top === 20);
+    // 1ページ判定: 高さ 250 の内容は予備 0 なら収まり、予備 12 では収まらない
+    const bb = { minX: 20, minY: 22, maxX: 120, maxY: 272 };
+    check('高さ250の内容: 予備0なら1ページ、予備12なら分割', planSinglePage(bb, A4, 1, 0.3, S0).fits && !planSinglePage(bb, A4, 1, 0.3, S12).fits);
+    const d = new Doc();
+    buildDemo(d);
+    const r = buildPrintPages(d, { safe: S12 });
+    check('buildPrintPages: svg の高さと box は予備を引いた値', r.box.h === 245 && /width="180mm" height="245mm"/.test(r.pages[0]) && r.safe.h === 257);
+    check('予備12でも viewBox の高さ = 245', /viewBox="[\d.\-]+ [\d.\-]+ 180 245"/.test(r.pages[0]) || r.tiled, r.pages[0].slice(0, 200));
+    const vbm = /viewBox="([\d.\-]+) ([\d.\-]+) ([\d.\-]+) ([\d.\-]+)"/.exec(r.pages[0]);
+    const cm = /data-calib="1" transform="translate\(([\d.\-]+) ([\d.\-]+)\)"/.exec(r.pages[0]);
+    check('確認バーは予備の帯(ページ箱の外)に入らない', !r.tiled ? (+cm[2] + 7 <= +vbm[2] + 245) : true, cm && cm[2]);
+    const rc = buildPrintPages(d, { safe: S12, measured: 87 });
+    check('補正87 + 予備12: 設計範囲は 245 x 0.87', rc.tiled ? rc.pages.every((pg) => /viewBox="0 0 156\.6 213\.15"/.test(pg)) : /viewBox="[\d.\-]+ [\d.\-]+ 156\.6 213\.15"/.test(rc.pages[0]), rc.pages[0].slice(0, 200));
+  });
+  await safe('印刷: テストページ', () => {
+    const A4 = { w: 210, h: 297 };
+    const S12 = { ...S0, slack: 12, lr: 15, tb: 20 };
+    setLang('ja');
+    const r = buildTestPage({ paper: A4, safe: S12 });
+    check('テストページ: 1ページ・test:true・箱は予備0で測る(180 x 257)', r.pages.length === 1 && r.test && !r.tiled && r.box.w === 180 && r.box.h === 257 && /width="180mm" height="257mm"/.test(r.pages[0]));
+    check('テストページ: viewBox は 0 0 180 257（補正なし）', /viewBox="0 0 180 257"/.test(r.pages[0]));
+    const bar = (kind) => { const m = new RegExp(`<g data-bar="${kind}" data-len="100"><line x1="([\\d.]+)" y1="([\\d.]+)" x2="([\\d.]+)" y2="([\\d.]+)"`).exec(r.pages[0]); return m && m.slice(1).map(Number); };
+    const hb = bar('h'), vb = bar('v');
+    check('横の 100mm バー（水平・長さ100）', hb && hb[1] === hb[3] && close(hb[2] - hb[0], 100, 1e-9), String(hb));
+    check('縦の 100mm バー（垂直・長さ100）', vb && vb[0] === vb[2] && close(vb[3] - vb[1], 100, 1e-9), String(vb));
+    const labels = (k) => [...r.pages[0].matchAll(new RegExp(`<text data-rl="${k}"[^>]*>(\\d+)</text>`, 'g'))].map((m) => +m[1]);
+    const exp = [0, 5, 10, 15, 20, 25, 30, 35, 40];
+    check('下端からの目盛りの数字 0〜40（5mm ごと）', JSON.stringify(labels('b')) === JSON.stringify(exp), String(labels('b')));
+    check('上端からの目盛りの数字 0〜40（5mm ごと）', JSON.stringify(labels('t')) === JSON.stringify(exp), String(labels('t')));
+    const ticks = (r.pages[0].match(/<line x1="[\d.]+" y1="[\d.]+" x2="17[0-9.]*" y2=/g) || []).length;
+    check('目盛り線は 1mm ごと（上下で 2 x 41 本）', ticks >= 82, String(ticks));
+    check('説明文と現在の予備の点線が入る', /印刷テストページ/.test(r.pages[0]) && /100mm バーの実測/.test(r.pages[0]) && /下端の予備/.test(r.pages[0]) && /stroke-dasharray/.test(r.pages[0]));
+    const rc = buildTestPage({ paper: A4, safe: S12, measured: 87 });
+    check('テストページも補正に従う: viewBox が 0.87 倍', /viewBox="0 0 156\.6 223\.59"/.test(rc.pages[0]) && /width="180mm" height="257mm"/.test(rc.pages[0]) && rc.measured === 87);
+    const rl = buildTestPage({ paper: { w: 297, h: 210 }, safe: S0 });
+    check('A4 横でも 1ページ・横 267 x 縦 170', /width="267mm" height="170mm"/.test(rl.pages[0]) && rl.pages.length === 1);
+    setLang('en');
+    const re = buildTestPage({ paper: A4, safe: S12 });
+    check('英語: 説明文が英語', /Print test page/.test(re.pages[0]) && !/印刷/.test(re.pages[0]));
+    setLang('ja');
+  });
   await safe('印刷: 補正倍率とページ計画', () => {
     const A4 = { w: 210, h: 297 };
     check('補正倍率: 実測100 → 1, 87 → 100/87', correctionFactor(100) === 1 && close(correctionFactor(87), 100 / 87, 1e-12));
     check('実測値は 80〜120 に丸める', clampMeasured(50) === 80 && clampMeasured(150) === 120 && clampMeasured('abc') === 100 && clampMeasured(95.5) === 95.5);
     check('補正率の表示 87 → +14.9%', correctionPercent(87) === '+14.9%' && correctionPercent(100) === '+0.0%');
-    const da = designArea(A4, correctionFactor(87));
+    const da = designArea(A4, correctionFactor(87), S0);
     check('補正87: 設計上の1ページ範囲 = 180×0.87 × 257×0.87', close(da.w, 180 * 0.87, 1e-9) && close(da.h, 257 * 0.87, 1e-9), JSON.stringify(da));
     const inside = { minX: 20, minY: 30, maxX: 190, maxY: 270 };
-    let pl = planSinglePage(inside, A4, 1);
+    let pl = planSinglePage(inside, A4, 1, 0.3, S0);
     check('安全域に収まる内容は1ページ・本来の位置(viewBox=安全域)', pl.fits && pl.viewBox.x === 15 && pl.viewBox.y === 20 && pl.viewBox.w === 180 && pl.viewBox.h === 257);
-    check('安全域より大きい内容は分割', !planSinglePage({ minX: 5, minY: 5, maxX: 205, maxY: 100 }, A4, 1).fits);
-    pl = planSinglePage(inside, A4, correctionFactor(87));
+    check('安全域より大きい内容は分割', !planSinglePage({ minX: 5, minY: 5, maxX: 205, maxY: 100 }, A4, 1, 0.3, S0).fits);
+    pl = planSinglePage(inside, A4, correctionFactor(87), 0.3, S0);
     check('補正87では同じ内容(170x240)が1ページに収まらない', !pl.fits);
-    pl = planSinglePage({ minX: 30, minY: 40, maxX: 170, maxY: 230 }, A4, correctionFactor(87));
+    pl = planSinglePage({ minX: 30, minY: 40, maxX: 170, maxY: 230 }, A4, correctionFactor(87), 0.3, S0);
     check('補正87でも 140x190 は1ページに収まり、viewBox が内容を含む', pl.fits && pl.viewBox.x <= 30 && pl.viewBox.x + pl.viewBox.w >= 170 && pl.viewBox.y + pl.viewBox.h >= 230,
       JSON.stringify(pl.viewBox));
     const big = { minX: 0, minY: 0, maxX: 600, maxY: 400 };
-    const p1 = planPages(big, A4, 1), p87 = planPages(big, A4, correctionFactor(87));
+    const p1 = planPages(big, A4, 1, S0), p87 = planPages(big, A4, correctionFactor(87), S0);
     check('補正なしの分割タイルは安全域-枠 (170 x 229mm)', p1.tiled && close(p1.tw, 180 - TILE.pad * 2, 1e-9) && close(p1.th, 257 - TILE.pad * 2 - TILE.footer, 1e-9));
     check('補正87の分割タイルは 安全域×0.87 から枠を引いた大きさ', close(p87.tw, 180 * 0.87 - TILE.pad * 2, 1e-9) && close(p87.th, 257 * 0.87 - TILE.pad * 2 - TILE.footer, 1e-9));
     check('補正するとページ数が増える', p87.tiles.length > p1.tiles.length, `${p1.tiles.length} -> ${p87.tiles.length}`);

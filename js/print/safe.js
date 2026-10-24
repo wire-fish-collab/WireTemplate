@@ -14,8 +14,13 @@
 // 編集画面の余白の点線も、注記・タイトルの既定位置も、ここから決まる
 // （実効余白 = 辺ごとに max(ユーザー余白, 端末の安全余白)）。
 //
-// 安全余白を使う関数は最後の引数 safe（{left,right,top,bottom}）を省略すると getSafe() を使う
-// （テストでは明示的に渡せる）。
+// 【下端の予備 slack】iPhone(Safari) は @page の余白を守る一方、ページ箱を 1% ほど拡大して印刷するらしく、
+// 安全域ぴったり(−2mm)の高さだと下端が溢れて 2 枚目に切り出される。そこで、ページ箱の高さを
+// 「安全域 − slack」にし、設計範囲・1ページ判定・確認バーの置き場所・編集画面の余白線も slack ぶん内側にする。
+// slack も端末ごとに保存する（既定は iOS/iPadOS 12mm、それ以外 2mm、0〜30mm）。
+//
+// 安全余白を使う関数は最後の引数 safe（{left,right,top,bottom,slack}）を省略すると getSafe() を使う
+// （テストでは明示的に渡せる。slack が無い safe は 0 として扱う）。
 
 import { storageGet, storageSet, storageRemove } from '../util.js';
 
@@ -24,7 +29,9 @@ export const SAFE_DEFAULT = { lr: 15, tb: 20 };   // 標準（Mac・Windows・An
 export const SAFE_DEFAULT_IOS = { lr: 15, tb: 25 };   // iPhone / iPad（Safari が上下にヘッダー/フッターを足す）
 export const MIN_MARGIN = 3;        // ドキュメント余白入力の下限
 export const DEFAULT_MARGIN = 20;   // 新規ドキュメントの既定余白
-export const PAGE_SLACK = 2;        // ページ枠の高さを用紙の安全域より少し(mm)小さくし、丸め誤差で空白ページが出るのを防ぐ
+export const SLACK_DEFAULT = 2, SLACK_DEFAULT_IOS = 12;   // 下端の予備(mm)の標準: ページ箱を安全域よりこれだけ低くして 2 枚目への溢れを防ぐ
+export const PAGE_SLACK = SLACK_DEFAULT;                  // （旧名。非 iOS の標準値）
+export const SLACK_MIN = 0, SLACK_MAX = 30;               // 下端の予備として受け付ける範囲(mm)
 export const CALIB_MIN = 80, CALIB_MAX = 120;   // 100mm バーの実測値として受け付ける範囲(mm)
 const SAFE_KEY = 'wiretemplate.printmargin.v1';
 
@@ -36,9 +43,10 @@ export function isIOSDevice(ua = '', maxTouchPoints = 0) {
   return /Macintosh/.test(ua) && maxTouchPoints > 1;
 }
 
-// UA に応じた標準の安全余白 { lr, tb }
+// UA に応じた標準の安全余白 { lr, tb, slack }
 export function defaultSafe(ua, maxTouchPoints) {
-  return { ...(isIOSDevice(ua, maxTouchPoints) ? SAFE_DEFAULT_IOS : SAFE_DEFAULT) };
+  const ios = isIOSDevice(ua, maxTouchPoints);
+  return { ...(ios ? SAFE_DEFAULT_IOS : SAFE_DEFAULT), slack: ios ? SLACK_DEFAULT_IOS : SLACK_DEFAULT };
 }
 
 // 安全余白の 1 値を 3〜40mm に丸める（数でなければ d）。0.1mm 刻み
@@ -48,7 +56,16 @@ export function clampSafe(v, d) {
   return Math.round(Math.min(SAFE_MAX, Math.max(SAFE_MIN, n)) * 10) / 10;
 }
 
-const toSafe = (lr, tb) => ({ left: lr, right: lr, top: tb, bottom: tb });
+// 下端の予備を 0〜30mm に丸める（数でなければ d）。0.1mm 刻み
+export function clampSlack(v, d) {
+  const n = parseFloat(v);
+  if (!isFinite(n)) return d;
+  return Math.round(Math.min(SLACK_MAX, Math.max(SLACK_MIN, n)) * 10) / 10;
+}
+// safe の下端の予備(mm)。slack の無い safe（テスト用の手書きなど）は 0
+export const slackOf = (safe) => num(safe && safe.slack, 0);
+
+const toSafe = (lr, tb, slack) => ({ left: lr, right: lr, top: tb, bottom: tb, lr, tb, slack });
 
 let cache = null;
 const listeners = new Set();
@@ -56,25 +73,25 @@ const listeners = new Set();
 function loadSafe() {
   const nav = typeof navigator !== 'undefined' ? navigator : null;
   const d = defaultSafe(nav ? nav.userAgent : '', nav ? nav.maxTouchPoints : 0);
-  let lr = d.lr, tb = d.tb;
+  let lr = d.lr, tb = d.tb, slack = d.slack;
   try {
     const o = JSON.parse(storageGet(SAFE_KEY) || 'null');
-    if (o && typeof o === 'object') { lr = clampSafe(o.lr, d.lr); tb = clampSafe(o.tb, d.tb); }
+    if (o && typeof o === 'object') { lr = clampSafe(o.lr, d.lr); tb = clampSafe(o.tb, d.tb); slack = clampSlack(o.slack, d.slack); }
   } catch (e) { /* 壊れた保存値は標準にする */ }
-  return { ...toSafe(lr, tb), lr, tb };
+  return toSafe(lr, tb, slack);
 }
 
-// この端末の安全余白 { left, right, top, bottom, lr, tb }（mm）。毎回 localStorage は読まない
+// この端末の安全余白 { left, right, top, bottom, lr, tb, slack }（mm）。毎回 localStorage は読まない
 export function getSafe() {
   if (!cache) cache = loadSafe();
   return cache;
 }
-// 保存して通知する。値は 3〜40 に丸める（数でなければ現在値のまま）。返り値: 保存後の値
-export function setSafe({ lr, tb }) {
+// 保存して通知する。余白は 3〜40、予備は 0〜30 に丸める（数でなければ現在値のまま）。返り値: 保存後の値
+export function setSafe({ lr, tb, slack }) {
   const cur = getSafe();
-  const nlr = clampSafe(lr, cur.lr), ntb = clampSafe(tb, cur.tb);
-  storageSet(SAFE_KEY, JSON.stringify({ lr: nlr, tb: ntb }));
-  cache = { ...toSafe(nlr, ntb), lr: nlr, tb: ntb };
+  const nlr = clampSafe(lr, cur.lr), ntb = clampSafe(tb, cur.tb), nsl = clampSlack(slack, cur.slack);
+  storageSet(SAFE_KEY, JSON.stringify({ lr: nlr, tb: ntb, slack: nsl }));
+  cache = toSafe(nlr, ntb, nsl);
   for (const fn of listeners) fn(cache);
   return cache;
 }
@@ -90,12 +107,12 @@ export function onSafeChange(fn) { listeners.add(fn); return () => listeners.del
 // テスト用: 保存値を読み直す
 export function _reloadSafe() { cache = null; return getSafe(); }
 
-// 左右上下ごとの実効余白（mm）= max(ユーザー余白, 安全余白)
+// 左右上下ごとの実効余白（mm）= max(ユーザー余白, 安全余白)。下は下端の予備ぶんも内側
 export function pageMargins(page, safe = getSafe()) {
   const m = num(+page.margin, 0);
   return {
     left: Math.max(m, safe.left), right: Math.max(m, safe.right),
-    top: Math.max(m, safe.top), bottom: Math.max(m, safe.bottom),
+    top: Math.max(m, safe.top), bottom: Math.max(m, safe.bottom + slackOf(safe)),
   };
 }
 
@@ -113,6 +130,12 @@ export function safeArea(paper, safe = getSafe()) {
   };
 }
 
+// ページ箱（印刷する SVG ページの実寸）。安全域の高さから下端の予備を引いたもの。{w,h}
+export function pageBox(paper, safe = getSafe()) {
+  const a = safeArea(paper, safe);
+  return { w: a.w, h: Math.max(1, a.h - slackOf(safe)) };
+}
+
 // 100mm バーの実測値 → 範囲内に丸める（数でなければ 100）
 export function clampMeasured(v) {
   const n = +v;
@@ -123,10 +146,10 @@ export function clampMeasured(v) {
 // 補正倍率（SVG を何倍に拡大して出力するか）。実測 87mm → 100/87 ≈ 1.149
 export const correctionFactor = (measured) => 100 / clampMeasured(measured);
 
-// 補正後に「設計上の mm」でとれる 1 ページ分の面積。出力は factor 倍に拡大されるので、安全域 / factor
+// 補正後に「設計上の mm」でとれる 1 ページ分の面積。出力は factor 倍に拡大されるので、ページ箱 / factor
 export function designArea(paper, factor = 1, safe = getSafe()) {
-  const a = safeArea(paper, safe);
-  return { w: a.w / factor, h: a.h / factor };
+  const b = pageBox(paper, safe);
+  return { w: b.w / factor, h: b.h / factor };
 }
 
 // 内容の外接矩形 bb が 1 ページに収まるか。収まるなら、そのページが映す設計座標の範囲(viewBox)を返す。

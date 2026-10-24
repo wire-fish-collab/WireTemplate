@@ -8,7 +8,7 @@
 //   一覧は tools/build-sw-list.py がファイルツリーから作り直す（BEGIN/END の間だけ書き換わる）。
 // ・install の取得は HTTP キャッシュを通さない（cache: 'reload'）ので、Pages の max-age で古いファイルを拾わない。
 
-const CACHE = 'wt-v3';
+const CACHE = 'wt-v4';
 
 // BEGIN PRECACHE
 const PRECACHE = [
@@ -44,6 +44,7 @@ const PRECACHE = [
   'js/i18n.js',
   'js/io/pathd.js',
   'js/io/project.js',
+  'js/io/savefile.js',
   'js/io/svgexport.js',
   'js/io/svgimport.js',
   'js/locales/en.js',

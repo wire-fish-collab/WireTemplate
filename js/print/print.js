@@ -15,20 +15,26 @@
 // 【印刷補正】それでも端末ごとに縮む場合に備え、印刷した 100mm バーの実測値(mm)を端末ごとに
 // localStorage へ保存し、SVG を 100/実測 倍に拡大して出す（拡大ぶん、1ページに載る設計範囲は
 // 安全域/倍率に縮むので、分割もそれに合わせて計算し直す）。補正はプロジェクトには保存しない。
-// 【2枚目に溢れない工夫】ページ枠の高さは安全域より PAGE_SLACK(2mm) 低くし、overflow:hidden・
-// break-inside:avoid で、最後のページの後ろに空白ページが出ないようにする（css/app.css）。
-// buildPrintPages は DOM 非依存の純粋関数（テスト可能）。openPrintPreview だけが DOM を触る。
+// 【2枚目に溢れない工夫】ページ枠(ページ箱)の高さは安全域より「下端の予備 slack」(端末ごと。標準は
+// iOS 12mm・他 2mm。safe.js) 低くし、overflow:hidden・break-inside:avoid で、最後のページの後ろに
+// 空白ページが出ないようにする（css/app.css）。iPhone は箱を ~1% 拡大して印刷し下端が溢れることがある。
+// 【印刷テストページ】buildTestPage: 同じ @page・余白・補正の道筋で出す診断用 1 ページ（横と縦の 100mm バー、
+// 上下の目盛り）。実測値と下端の予備をこれで決められる。予備は 0 として測る（溢れ量そのものが読める）。
+// 【印刷ボタン】iOS は印刷ボタンを押しても入力欄がブラーされず change が来ないので、printNow が
+// 全入力を読んで適用・再描画してから window.print() を呼ぶ。
+// buildPrintPages / buildTestPage は DOM 非依存の純粋関数（テスト可能）。openPrintPreview 以降だけが DOM を触る。
 
 import { t, applyI18n } from '../i18n.js';
 import { paperDims } from '../model/doc.js';
 import { renderContent, itemRects, contentBounds, FONT } from '../render/render.js';
 import { fmt, esc, rectsOverlapArea, storageGet, storageSet } from '../util.js';
+import { wrapText } from '../annot/titleblock.js';
 import {
-  PAGE_SLACK, CALIB_MIN, CALIB_MAX, SAFE_MIN, SAFE_MAX, getSafe, setSafe, resetSafe, onSafeChange, safeArea, designArea,
-  planSinglePage, clampMeasured, correctionFactor, pageMargins,
+  PAGE_SLACK, CALIB_MIN, CALIB_MAX, SAFE_MIN, SAFE_MAX, SLACK_MIN, SLACK_MAX, getSafe, setSafe, resetSafe, onSafeChange,
+  safeArea, designArea, pageBox, slackOf, planSinglePage, clampMeasured, correctionFactor, pageMargins,
 } from './safe.js';
 
-export { getSafe, PAGE_SLACK, safeArea, designArea, planSinglePage, clampMeasured, correctionFactor, pageMargins };
+export { getSafe, PAGE_SLACK, safeArea, designArea, pageBox, planSinglePage, clampMeasured, correctionFactor, pageMargins };
 
 // pad: タイル枠の内側の余白 / footer: タイル下のページ番号+確認バーの帯 / overlap: のりしろ（すべて設計上の mm）
 export const TILE = { pad: 5, footer: 18, overlap: 10 };
@@ -46,7 +52,7 @@ export function calibrationBar(x, y) {
     + `<text x="50" y="6.4" font-size="2.6" text-anchor="middle" fill="#333">${esc(t('print.calib'))}</text></g>`;
 }
 
-// 外側の <svg>。出力サイズは安全域(mm)、viewBox は設計座標（補正で拡大するぶん viewBox のほうが小さい）
+// 外側の <svg>。出力サイズはページ箱(mm)、viewBox は設計座標（補正で拡大するぶん viewBox のほうが小さい）
 const svgOpen = (sa, vb) => `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(sa.w, 2)}mm" height="${fmt(sa.h, 2)}mm" viewBox="${fmt(vb.x, 3)} ${fmt(vb.y, 3)} ${fmt(vb.w, 3)} ${fmt(vb.h, 3)}" style="width:${fmt(sa.w, 2)}mm;height:${fmt(sa.h, 2)}mm" font-family="${FONT}">`;
 
 // bb を (tw×th) のタイルで覆う。返り値: [{x, y, row, col, nx, ny}]（x,y はタイル左上の文書座標）
@@ -75,9 +81,9 @@ export function planPages(bb, paper, factor = 1, safe = getSafe()) {
 }
 
 // 確認バーを置く隅: 内容との重なりが最小の隅（同点なら右下）。vb の内側 2mm
-// （下側は、ページ枠が PAGE_SLACK ぶん低くて切れるので、その分も空ける）
+// （vb は下端の予備を引いたページ箱の範囲なので、予備の帯には入らない）
 function pickCalibCorner(items, vb) {
-  const m = 2, mb = m + PAGE_SLACK + 1;
+  const m = 2, mb = m + 1;
   const cands = [
     { x: vb.x + vb.w - m - CAL_W, y: vb.y + vb.h - mb - CAL_H }, { x: vb.x + m, y: vb.y + vb.h - mb - CAL_H },
     { x: vb.x + vb.w - m - CAL_W, y: vb.y + m }, { x: vb.x + m, y: vb.y + m },
@@ -104,24 +110,25 @@ export function setMeasured(v) {
 
 // 印刷ページ群を作る。opts.measured = 100mm バーの実測(mm、既定100=補正なし)、
 // opts.safe = 端末の安全余白（省略すると getSafe()）
-// 返り値: { pages:[svg文字列], tiled, nx, ny, paper:{w,h}, safe:{x,y,w,h}, factor, measured }
+// 返り値: { pages:[svg文字列], tiled, nx, ny, paper:{w,h}, safe:{x,y,w,h}（安全域）, box:{w,h}（ページ箱）, margins, factor, measured }
 export function buildPrintPages(doc, opts = {}) {
   const pd = paperDims(doc.page);
   const measured = clampMeasured(opts.measured ?? 100);
   const factor = correctionFactor(measured);
   const safe = opts.safe || getSafe();
   const sa = safeArea(pd, safe);
+  const box = pageBox(pd, safe);
   const items = itemRects(doc);
   const cb = contentBounds(doc);
   const content = renderContent(doc, { gray: doc.settings.printGray });
   const plan = planPages(cb, pd, factor, safe);
-  const base = { paper: pd, safe: sa, margins: safe, factor, measured };
+  const base = { paper: pd, safe: sa, box, margins: safe, factor, measured };
 
   if (!plan.tiled) {
     const c = pickCalibCorner(items, plan.viewBox);
     return {
       ...base,
-      pages: [`${svgOpen(sa, plan.viewBox)}${content}${calibrationBar(c.x, c.y)}</svg>`],
+      pages: [`${svgOpen(box, plan.viewBox)}${content}${calibrationBar(c.x, c.y)}</svg>`],
       tiled: false, nx: 1, ny: 1,
     };
   }
@@ -152,10 +159,89 @@ export function buildPrintPages(doc, opts = {}) {
     const foot = `<text x="${pad}" y="${fmt(fy + 7)}" font-size="5" font-weight="700" fill="#222">${pageNo}</text>`
       + `<text x="${pad + 16}" y="${fmt(fy + 7)}" font-size="3" fill="#555">${esc(t('print.pageinfo', { ny: tl.ny, nx: tl.nx }))}${title ? ' / ' + esc(title) : ''}</text>`
       + calibrationBar(pad, fy + 10);
-    return `${svgOpen(sa, vb)}<svg x="${pad}" y="${pad}" width="${fmt(tw, 2)}" height="${fmt(th, 2)}" viewBox="${fmt(tl.x, 3)} ${fmt(tl.y, 3)} ${fmt(tw, 2)} ${fmt(th, 2)}" overflow="hidden">${content}</svg>`
+    return `${svgOpen(box, vb)}<svg x="${pad}" y="${pad}" width="${fmt(tw, 2)}" height="${fmt(th, 2)}" viewBox="${fmt(tl.x, 3)} ${fmt(tl.y, 3)} ${fmt(tw, 2)} ${fmt(th, 2)}" overflow="hidden">${content}</svg>`
       + `<rect x="${pad}" y="${pad}" width="${fmt(tw, 2)}" height="${fmt(th, 2)}" fill="none" stroke="#ddd" stroke-width="0.2"/>${marks.join('')}${foot}</svg>`;
   });
   return { ...base, pages, tiled: true, nx: plan.tiles[0].nx, ny: plan.tiles[0].ny };
+}
+
+// ── 印刷テストページ（診断用 1 ページ） ──
+// 横と縦の 100mm バー、上下の目盛り（ページ箱の上端/下端からの距離 mm）、使い方の文章を、
+// 型紙と同じ @page・余白・補正の道筋で出す。ページ箱の高さは下端の予備 0 として測るので、
+// 2 枚目に出た目盛りの最大の数字がそのまま「溢れ量」になる（点線は現在の下端の予備の位置）。
+export const TEST = { barX: 10, hBarY: 16, vBarY: 28, rulerLen: 40, textX: 22, rulerPad: 4 };
+
+function barLines(x, y, vertical) {
+  const L = [], sw = 0.3;
+  for (let i = 0; i <= 10; i++) {
+    const len = i % 5 === 0 ? 3.4 : 2.2, d = i * 10;
+    L.push(vertical
+      ? `<line x1="${x}" y1="${y + d}" x2="${x + len}" y2="${y + d}" stroke="#333" stroke-width="${sw}"/>`
+      : `<line x1="${x + d}" y1="${y}" x2="${x + d}" y2="${y + len}" stroke="#333" stroke-width="${sw}"/>`);
+  }
+  return vertical
+    ? `<g data-bar="v" data-len="100"><line x1="${x}" y1="${y}" x2="${x}" y2="${y + 100}" stroke="#333" stroke-width="0.4"/>${L.join('')}`
+      + `<text transform="translate(${x - 2.6} ${y + 50}) rotate(-90)" font-size="2.6" text-anchor="middle" fill="#333">${esc(t('print.test.v'))}</text></g>`
+    : `<g data-bar="h" data-len="100"><line x1="${x}" y1="${y}" x2="${x + 100}" y2="${y}" stroke="#333" stroke-width="0.4"/>${L.join('')}`
+      + `<text x="${x + 50}" y="${y - 2}" font-size="2.6" text-anchor="middle" fill="#333">${esc(t('print.test.h'))}</text></g>`;
+}
+
+// ページ箱の上端/下端からの距離の目盛り（右端。1mm ごとの目盛り、5mm ごとに数字、40mm まで）
+function ruler(W, H, fromTop) {
+  const ax = W - TEST.rulerPad, n = TEST.rulerLen, out = [];
+  const yAt = (d) => (fromTop ? d : H - d);
+  out.push(`<line x1="${fmt(ax)}" y1="${fmt(yAt(0))}" x2="${fmt(ax)}" y2="${fmt(yAt(n))}" stroke="#333" stroke-width="0.3"/>`);
+  for (let d = 0; d <= n; d++) {
+    const y = yAt(d), five = d % 5 === 0;
+    out.push(`<line x1="${fmt(ax - (five ? 3.6 : 1.8))}" y1="${fmt(y)}" x2="${fmt(ax)}" y2="${fmt(y)}" stroke="#333" stroke-width="${five ? 0.3 : 0.2}"/>`);
+    if (five) {
+      let ty = y + 0.9;
+      if (ty > H - 0.4) ty = H - 0.4;          // 端の 0 は箱の内側に収める
+      if (ty < 2.4) ty = 2.4;
+      out.push(`<text data-rl="${fromTop ? 't' : 'b'}" x="${fmt(ax - 5)}" y="${fmt(ty)}" font-size="2.6" text-anchor="end" fill="#222">${d}</text>`);
+    }
+  }
+  const cy = fromTop ? yAt(n) + 5 : yAt(n) - 2.5;
+  out.push(`<text x="${fmt(ax)}" y="${fmt(cy)}" font-size="2.6" text-anchor="end" fill="#222">${esc(fromTop ? t('print.test.top') : t('print.test.bottom'))}</text>`);
+  return out.join('');
+}
+
+// opts: { paper:{w,h}（既定 A4 縦）, measured（100mm バーの実測）, safe（省略すると getSafe()）}
+// 返り値は buildPrintPages と同じ形（pages は 1 つ）に test:true を足したもの
+export function buildTestPage(opts = {}) {
+  const pd = opts.paper || { w: 210, h: 297 };
+  const measured = clampMeasured(opts.measured ?? 100);
+  const factor = correctionFactor(measured);
+  const safe = opts.safe || getSafe();
+  const sa = safeArea(pd, safe);
+  const box = { w: sa.w, h: sa.h };                       // 下端の予備 0 で測る
+  const vb = { x: 0, y: 0, w: box.w / factor, h: box.h / factor };
+  const W = vb.w, H = vb.h, slack = slackOf(safe);
+  const parts = [];
+  parts.push(`<rect x="0.15" y="0.15" width="${fmt(W - 0.3)}" height="${fmt(H - 0.3)}" fill="none" stroke="#333" stroke-width="0.3"/>`);
+  parts.push(barLines(TEST.barX, TEST.hBarY, false), barLines(TEST.barX, TEST.vBarY, true));
+  parts.push(ruler(W, H, false), ruler(W, H, true));
+  if (slack > 0) {
+    const sy = H - slack / factor;
+    parts.push(`<line x1="${fmt(W - 60)}" y1="${fmt(sy)}" x2="${fmt(W - TEST.rulerPad - 6)}" y2="${fmt(sy)}" stroke="#d33" stroke-width="0.3" stroke-dasharray="2 1.2"/>`
+      + `<text x="${fmt(W - 60)}" y="${fmt(sy - 1)}" font-size="2.6" fill="#d33">${esc(t('print.test.slackline', { v: fmt(slack, 1) }))}</text>`);
+  }
+  // 説明文
+  const tx = TEST.textX, maxW = Math.max(40, W - tx - 20);
+  let y = TEST.vBarY + 4;
+  parts.push(`<text x="${tx}" y="${y}" font-size="5.5" font-weight="700" fill="#111">${esc(t('print.test.title'))}</text>`);
+  y += 8;
+  const status = t('print.test.status', {
+    corr: measured === 100 ? t('print.corr.none') : t('print.corr', { v: correctionPercent(measured) }),
+    lr: fmt(safe.lr ?? safe.left, 1), tb: fmt(safe.tb ?? safe.top, 1), slack: fmt(slack, 1),
+  });
+  for (const txt of [t('print.test.help1'), t('print.test.help2'), t('print.test.help3')]) {
+    for (const l of wrapText(txt, 3.4, maxW)) { parts.push(`<text x="${tx}" y="${fmt(y)}" font-size="3.4" fill="#222">${esc(l)}</text>`); y += 5.2; }
+    y += 2.5;
+  }
+  for (const l of wrapText(status, 3, maxW)) { parts.push(`<text x="${tx}" y="${fmt(y)}" font-size="3" fill="#555">${esc(l)}</text>`); y += 4.6; }
+  const page = `${svgOpen(box, vb)}<g data-test="1">${parts.join('')}</g></svg>`;
+  return { pages: [page], tiled: false, nx: 1, ny: 1, paper: pd, safe: sa, box, margins: safe, factor, measured, test: true };
 }
 
 // 補正率の表示用文字列: 実測 87 → "+14.9%"
@@ -165,78 +251,114 @@ export function correctionPercent(measured) {
 }
 
 // ── 以下 DOM ──
-// プレビューを開く。#printOverlay / #printRoot / #printGo / #printClose / #printMeasured は index.html にある
+// プレビューを開く。#printOverlay / #printRoot / #printGo / #printClose / #printMeasured / #printMarginLR /
+// #printMarginTB / #printSlack / #printMarginReset / #printTest は index.html にある
 let bound = false;
 let lastDoc = null;
+let testMode = false;     // true の間はテストページを表示・印刷する
+const $ = (id) => document.getElementById(id);
 
 function render(doc) {
   const safe = getSafe();
-  const res = buildPrintPages(doc, { measured: getMeasured(), safe });
-  const sa = res.safe;
-  const root = document.getElementById('printRoot');
-  root.innerHTML = res.pages.map((svg, i) => `<div class="print-page" style="width:${fmt(sa.w, 2)}mm;height:${fmt(sa.h - PAGE_SLACK, 2)}mm" data-page="${i + 1}">${svg}</div>`).join('');
+  const measured = getMeasured();
+  const res = testMode ? buildTestPage({ paper: paperDims(doc.page), measured, safe }) : buildPrintPages(doc, { measured, safe });
+  const bx = res.box;
+  const root = $('printRoot');
+  root.innerHTML = res.pages.map((svg, i) => `<div class="print-page" style="width:${fmt(bx.w, 2)}mm;height:${fmt(bx.h, 2)}mm" data-page="${i + 1}">${svg}</div>`).join('');
   // 印刷時のページ余白 = 安全余白（内容は余白の内側だけ。縮小がかからない）
-  let st = document.getElementById('pageStyle');
+  let st = $('pageStyle');
   if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.appendChild(st); }
   st.textContent = `@page { size: ${fmt(res.paper.w, 2)}mm ${fmt(res.paper.h, 2)}mm; margin: ${fmt(safe.top, 2)}mm ${fmt(safe.right, 2)}mm ${fmt(safe.bottom, 2)}mm ${fmt(safe.left, 2)}mm; }`;
   const paper = `${doc.page.size} ${t('page.' + doc.page.orient)}`;
-  document.getElementById('printInfo').textContent = res.tiled
-    ? t('print.info.tiled', { n: res.pages.length, ny: res.ny, nx: res.nx, paper })
-    : t('print.info.single', { paper });
-  document.getElementById('printCorr').textContent = res.measured === 100 ? t('print.corr.none') : t('print.corr', { v: correctionPercent(res.measured) });
-  const inp = document.getElementById('printMeasured');
-  if (document.activeElement !== inp) inp.value = res.measured;
-  for (const [id, v] of [['printMarginLR', safe.lr], ['printMarginTB', safe.tb]]) {
-    const el = document.getElementById(id);
-    if (el && document.activeElement !== el) el.value = fmt(v, 1);
+  $('printInfo').textContent = res.test ? t('print.test.info', { paper })
+    : res.tiled ? t('print.info.tiled', { n: res.pages.length, ny: res.ny, nx: res.nx, paper })
+      : t('print.info.single', { paper });
+  $('printCorr').textContent = res.measured === 100 ? t('print.corr.none') : t('print.corr', { v: correctionPercent(res.measured) });
+  for (const [id, v] of [['printMeasured', res.measured], ['printMarginLR', safe.lr], ['printMarginTB', safe.tb], ['printSlack', safe.slack]]) {
+    const el = $(id);
+    if (el && document.activeElement !== el) el.value = id === 'printMeasured' ? v : fmt(v, 1);
+  }
+  const tb = $('printTest');
+  if (tb) {
+    tb.dataset.i18n = testMode ? 'print.test.back' : 'print.test.go';
+    tb.textContent = testMode ? t('print.test.back') : t('print.test.go');
   }
   return res;
+}
+
+const inRange = (v, lo, hi) => isFinite(v) && v >= lo && v <= hi;
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+
+// 入力欄の値を保存して反映する。strict=false: 範囲内の値だけ採用（入力の途中は触らない）。
+// strict=true: 範囲に丸めて採用する（数でない欄は、実測は 100、余白と予備は現在値）。
+// 返り値: 何か変えたか
+function applyInputs(strict) {
+  let changed = false;
+  const mv = parseFloat($('printMeasured').value);
+  if (inRange(mv, CALIB_MIN, CALIB_MAX) || strict) {
+    const nm = isFinite(mv) ? clampMeasured(mv) : 100;
+    if (!near(nm, getMeasured())) { setMeasured(nm); changed = true; }
+  }
+  const cur = getSafe();
+  const pick = (id, lo, hi, c) => {
+    const v = parseFloat($(id).value);
+    if (inRange(v, lo, hi)) return v;
+    return strict && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : c;
+  };
+  const lr = pick('printMarginLR', SAFE_MIN, SAFE_MAX, cur.lr), tb = pick('printMarginTB', SAFE_MIN, SAFE_MAX, cur.tb);
+  const sl = pick('printSlack', SLACK_MIN, SLACK_MAX, cur.slack);
+  if (!near(lr, cur.lr) || !near(tb, cur.tb) || !near(sl, cur.slack)) { setSafe({ lr, tb, slack: sl }); changed = true; }   // 通知で再描画される
+  return changed;
+}
+
+// 印刷する。iOS は印刷ボタンを押しても入力欄がブラーされず change が来ないため、ここで全入力を読んで
+// 適用し、同期で描き直してから window.print() を呼ぶ（補正・余白・予備を確実に反映する）
+export function printNow(win = window) {
+  const a = document.activeElement;
+  if (a && typeof a.blur === 'function') a.blur();
+  if (lastDoc) { applyInputs(true); render(lastDoc); }
+  win.print();
+}
+
+// テストページを表示して印刷する（もう一度押すと型紙の表示に戻る）
+export function printTestPage(win = window) {
+  testMode = !testMode;
+  if (lastDoc) render(lastDoc);
+  if (testMode) printNow(win);
 }
 
 export function openPrintPreview(doc) {
   lastDoc = doc;
   if (!bound) {
     bound = true;
-    const inp = document.getElementById('printMeasured');
+    const inp = $('printMeasured');
     inp.min = CALIB_MIN; inp.max = CALIB_MAX;
-    const apply = () => {
-      const v = parseFloat(inp.value);
-      setMeasured(isFinite(v) ? v : 100);
-      inp.value = getMeasured();
-      render(lastDoc);
-    };
-    inp.addEventListener('change', apply);
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); inp.blur(); } });
-
-    // この端末の印刷余白（左右・上下）。変えたらプレビューと編集画面の点線を作り直す
-    const lr = document.getElementById('printMarginLR'), tb = document.getElementById('printMarginTB');
+    const lr = $('printMarginLR'), tb = $('printMarginTB'), sl = $('printSlack');
     for (const el of [lr, tb]) { el.min = SAFE_MIN; el.max = SAFE_MAX; }
-    const applyMargin = (commit) => {
-      const cur = getSafe();
-      const a = parseFloat(lr.value), b = parseFloat(tb.value);
-      // 入力途中(空欄・範囲外)は保存せず、確定(change/Enter)のときだけ範囲に丸めて表示へ戻す
-      if (!commit && !(a >= SAFE_MIN && a <= SAFE_MAX && b >= SAFE_MIN && b <= SAFE_MAX)) return;
-      setSafe({ lr: isFinite(a) ? a : cur.lr, tb: isFinite(b) ? b : cur.tb });
-      if (commit) { lr.value = fmt(getSafe().lr, 1); tb.value = fmt(getSafe().tb, 1); }
-    };
-    for (const el of [lr, tb]) {
-      el.addEventListener('input', () => applyMargin(false));
-      el.addEventListener('change', () => applyMargin(true));
-      el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyMargin(true); el.blur(); } });
+    sl.min = SLACK_MIN; sl.max = SLACK_MAX;
+    // 実測・余白・予備: 入力のたびに（範囲内なら）反映し、change / Enter で範囲に丸めて確定する
+    for (const el of [inp, lr, tb, sl]) {
+      el.addEventListener('input', () => { if (applyInputs(false) && lastDoc) render(lastDoc); });
+      el.addEventListener('change', () => { applyInputs(true); if (lastDoc) render(lastDoc); });
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
     }
-    document.getElementById('printMarginReset').addEventListener('click', () => {
-      resetSafe();
-      lr.value = fmt(getSafe().lr, 1); tb.value = fmt(getSafe().tb, 1);
+    $('printMarginReset').addEventListener('click', () => {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // 入力中の欄も値を戻せるように
+      resetSafe();   // 通知で再描画され、欄の値も戻る
     });
+    $('printGo').addEventListener('click', () => printNow());
+    $('printTest').addEventListener('click', () => printTestPage());
     onSafeChange(() => { if (lastDoc) { render(lastDoc); lastDoc.notify('change'); } });
   }
+  testMode = false;
   const res = render(doc);
-  applyI18n(document.getElementById('printOverlay'));
+  applyI18n($('printOverlay'));
   document.body.classList.add('preview-open');
-  document.getElementById('printScroll').scrollTop = 0;
+  $('printScroll').scrollTop = 0;
   return res;
 }
 
 export function closePrintPreview() {
   document.body.classList.remove('preview-open');
+  testMode = false;
 }

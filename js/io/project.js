@@ -1,6 +1,6 @@
 // project.js — プロジェクトの保存・読込と自動保存
 //
-// ・JSON ファイル: Blob + <a download> で保存、<input type=file> で読込
+// ・JSON ファイル: savefile.js の saveFile で保存（保存先を選べる環境では選ぶ）、<input type=file> で読込
 // ・自動保存: localStorage に 'commit' のたびに（少し間引いて）書き込み、起動時に復元
 // ・好み（作者名・URL）は別キーに覚えて、次回の新規ドキュメントに入れる
 // localStorage は例外を投げることがあるので util.js のラッパー経由で使う。
@@ -8,7 +8,8 @@
 // （保存ボタンの JSON ファイルには含まれる）。外したときは一度だけ画面に知らせる。
 
 import { doc, normalizeState } from '../model/doc.js';
-import { storageGet, storageSet, downloadBlob, safeFileName } from '../util.js';
+import { storageGet, storageSet, safeFileName } from '../util.js';
+import { saveFile } from './savefile.js';
 import { t } from '../i18n.js';
 import { toast } from '../ui/toast.js';
 
@@ -71,9 +72,10 @@ export function restoreAutosave() {
 
 export function clearAutosave() { storageSet(AUTOSAVE_KEY, ''); }
 
+// プロジェクト JSON を保存する（保存先を選べる環境では選ばせる。savefile.js）。Blob は同期で作る
 export function downloadProject() {
   const blob = new Blob([JSON.stringify(doc.state, null, 1)], { type: 'application/json' });
-  downloadBlob(blob, safeFileName(doc.title.title) + '.wiretemplate.json');
+  return saveFile(blob, safeFileName(doc.title.title) + '.wiretemplate.json', { mime: 'application/json', ext: '.json', description: 'WireTemplate project' });
 }
 
 export async function loadProjectFile(file) {
