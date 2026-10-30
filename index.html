@@ -318,8 +318,8 @@
   </div>
 </div>
 
-<!-- ═══ 写真 → パス 変換ダイアログ ═══ -->
-<div id="photoModal" class="modal-overlay">
+<!-- ═══ 写真 → パス 変換ダイアログ（1: 紙の四隅 → 2: 線の拾い方） ═══ -->
+<div id="photoModal" class="modal-overlay" data-step="1">
   <div class="modal wide">
     <div class="modal-head"><h2 data-i18n="ph.title"></h2><button id="phClose" class="modal-x" data-i18n-title="common.close">×</button></div>
     <div class="modal-body">
@@ -327,27 +327,63 @@
         <div id="phStage">
           <canvas id="phCanvas"></canvas>
           <svg id="phSvg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+          <svg id="phQuad" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon id="phQuadPoly" points=""/></svg>
+          <div id="phHandles">
+            <div class="ph-handle" data-i="0"><i></i></div><div class="ph-handle" data-i="1"><i></i></div>
+            <div class="ph-handle" data-i="2"><i></i></div><div class="ph-handle" data-i="3"><i></i></div>
+          </div>
         </div>
         <div id="phSpin" class="ph-spin" hidden><span class="spinner"></span></div>
-        <label class="ph-toggle"><input id="phShowBin" type="checkbox"><span data-i18n="ph.showBin"></span></label>
+        <label class="ph-toggle ph-s2"><input id="phShowBin" type="checkbox"><span data-i18n="ph.showBin"></span></label>
       </div>
       <div class="imp-side ph-side">
         <p class="row"><span data-i18n="imp.file"></span><b id="phName"></b></p>
-        <h3 data-i18n="ph.mode"></h3>
-        <label class="radio"><input type="radio" name="phMode" value="outline" checked><span data-i18n="ph.mode.outline"></span></label>
-        <label class="radio"><input type="radio" name="phMode" value="centerline"><span data-i18n="ph.mode.center"></span></label>
-        <label class="col"><span><span data-i18n="ph.threshold"></span> <b id="phThrVal"></b></span><input id="phThr" type="range" min="0" max="255" step="1" class="rng"></label>
-        <label class="row chk"><input id="phInvert" type="checkbox"><span data-i18n="ph.invert"></span></label>
-        <label class="row" id="phFaceRow"><span data-i18n="ph.face"></span>
-          <select id="phFace"><option value="standard" data-i18n="ph.face.standard"></option><option value="face" data-i18n="ph.face.face"></option></select></label>
-        <label class="col"><span><span data-i18n="ph.smooth"></span> <b id="phSmoothVal"></b></span><input id="phSmooth" type="range" min="0" max="10" step="1" class="rng"></label>
-        <label class="col"><span><span data-i18n="ph.minlen"></span> <b id="phMinVal"></b></span><input id="phMin" type="range" min="0" max="30" step="0.5" class="rng"></label>
-        <label class="row"><span data-i18n="ph.width"></span><span class="inl"><input id="phWidth" type="number" step="5" min="10" max="3000" inputmode="decimal"> mm</span></label>
-        <label class="row"><span data-i18n="ph.stroke"></span><span class="inl"><input id="phStroke" type="number" step="0.05" min="0.05" max="20" inputmode="decimal"> mm</span></label>
-        <label class="row chk"><input id="phKeep" type="checkbox"><span data-i18n="ph.keep"></span></label>
-        <div id="phInfo" class="info"></div>
-        <button id="phUnderOnly" class="wide" data-i18n="ph.underOnly" data-i18n-title="ph.underOnly.tip"></button>
-        <div class="modal-actions"><button id="phCancel" data-i18n="common.cancel"></button><button id="phOk" class="primary" data-i18n="ph.ok"></button></div>
+
+        <!-- 1/2: 紙の四隅 -->
+        <div id="phStep1">
+          <h3 data-i18n="ph.step1"></h3>
+          <p class="ph-hint" id="phQuadHint"></p>
+          <div class="ph-btnrow">
+            <button id="phAuto" data-i18n="ph.quad.auto"></button>
+            <button id="phFull" data-i18n="ph.quad.full" data-i18n-title="ph.quad.full.tip"></button>
+          </div>
+          <h3 data-i18n="ph.out"></h3>
+          <label class="radio"><input type="radio" name="phOut" value="paper" checked><span id="phOutPaperLbl"></span></label>
+          <label class="radio"><input type="radio" name="phOut" value="custom"><span data-i18n="ph.out.custom"></span></label>
+          <div id="phOutCustom">
+            <label class="row"><span data-i18n="ph.out.w"></span><span class="inl"><input id="phOutW" type="number" step="5" min="10" max="3000" inputmode="decimal"> mm</span></label>
+            <label class="row"><span data-i18n="ph.out.h"></span><span class="inl"><input id="phOutH" type="number" step="5" min="10" max="3000" inputmode="decimal"> mm</span></label>
+          </div>
+          <p class="ph-hint warn" id="phOutWarn" hidden></p>
+          <div class="modal-actions"><button id="phCancel1" data-i18n="common.cancel"></button><button id="phNext" class="primary" data-i18n="ph.next"></button></div>
+        </div>
+
+        <!-- 2/2: 線の拾い方 -->
+        <div id="phStep2" hidden>
+          <div class="ph-steprow"><h3 data-i18n="ph.step2"></h3><button id="phBack" data-i18n="ph.back"></button></div>
+          <label class="radio"><input type="radio" name="phMode" value="outline"><span data-i18n="ph.mode.outline"></span></label>
+          <label class="radio"><input type="radio" name="phMode" value="centerline" checked><span data-i18n="ph.mode.center"></span></label>
+          <label class="row chk" id="phFlatRow"><input id="phFlat" type="checkbox"><span data-i18n="ph.flat"></span></label>
+          <label class="col" id="phOffRow"><span><span data-i18n="ph.pickup"></span> <b id="phOffVal"></b></span><input id="phOff" type="range" min="-60" max="60" step="1" class="rng"></label>
+          <label class="col" id="phThrRow"><span><span data-i18n="ph.threshold"></span> <b id="phThrVal"></b></span><input id="phThr" type="range" min="0" max="255" step="1" class="rng"></label>
+          <label class="row chk" id="phEulerRow"><input id="phEuler" type="checkbox"><span data-i18n="ph.euler"></span></label>
+          <label class="row" id="phWidthRow"><span data-i18n="ph.width"></span><span class="inl"><input id="phWidth" type="number" step="5" min="10" max="3000" inputmode="decimal"> mm</span></label>
+          <label class="row"><span data-i18n="ph.stroke"></span><span class="inl"><input id="phStroke" type="number" step="0.05" min="0.05" max="20" inputmode="decimal"> mm</span></label>
+          <label class="row chk"><input id="phKeep" type="checkbox"><span data-i18n="ph.keep"></span></label>
+          <details class="ph-adv">
+            <summary data-i18n="ph.adv"></summary>
+            <label class="col" id="phGapRow"><span><span data-i18n="ph.gap"></span> <b id="phGapVal"></b></span><input id="phGap" type="range" min="0" max="5" step="0.1" class="rng"></label>
+            <label class="col"><span><span data-i18n="ph.border"></span> <b id="phBorderVal"></b></span><input id="phBorder" type="range" min="0" max="15" step="0.5" class="rng"></label>
+            <label class="col"><span><span data-i18n="ph.smooth"></span> <b id="phSmoothVal"></b></span><input id="phSmooth" type="range" min="0" max="10" step="1" class="rng"></label>
+            <label class="col"><span><span data-i18n="ph.minlen"></span> <b id="phMinVal"></b></span><input id="phMin" type="range" min="0" max="30" step="0.5" class="rng"></label>
+            <label class="row chk"><input id="phInvert" type="checkbox"><span data-i18n="ph.invert"></span></label>
+            <label class="row" id="phFaceRow"><span data-i18n="ph.face"></span>
+              <select id="phFace"><option value="standard" data-i18n="ph.face.standard"></option><option value="face" data-i18n="ph.face.face"></option></select></label>
+          </details>
+          <div id="phInfo" class="info"></div>
+          <button id="phUnderOnly" class="wide" data-i18n="ph.underOnly" data-i18n-title="ph.underOnly.tip"></button>
+          <div class="modal-actions"><button id="phCancel" data-i18n="common.cancel"></button><button id="phOk" class="primary" data-i18n="ph.ok"></button></div>
+        </div>
       </div>
     </div>
   </div>

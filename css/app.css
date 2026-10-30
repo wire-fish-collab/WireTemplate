@@ -306,6 +306,28 @@ kbd { display: inline-block; font: inherit; font-size: .88em; padding: 0 6px; mi
 .ph-side .col { margin: 10px 0 4px; }
 .ph-side .wide { margin: 0 0 4px; }
 .modal-actions button:disabled { opacity: .45; cursor: default; }
+/* 写真ダイアログ: 1/2 紙の四隅（ハンドルは指で掴める 56px の当たり判定。見た目の点は小さい） */
+#phQuad { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; }
+#phQuad polygon { fill: rgba(26,115,232,.14); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+#phHandles { position: absolute; inset: 0; display: none; touch-action: none; }
+.ph-handle { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; border-radius: 50%; }
+.ph-handle i { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 1px 5px rgba(0,0,0,.45); pointer-events: none; }
+.ph-handle.drag i { background: var(--accent); }
+#photoModal[data-step="1"] #phQuad, #photoModal[data-step="1"] #phHandles { display: block; }
+#photoModal[data-step="1"] #phSvg, #photoModal[data-step="1"] .ph-s2 { display: none; }
+#photoModal[data-step="1"] #phStage { touch-action: none; }
+.ph-hint { margin: 6px 0 8px; color: #66727f; font-size: .9em; line-height: 1.55; }
+.ph-hint.warn { color: var(--warn); }
+.ph-btnrow { display: flex; gap: 8px; margin: 4px 0 6px; }
+.ph-btnrow button, .ph-back { flex: 1; padding: 9px 6px; min-height: 40px; border: 1px solid var(--line2); background: #fff; border-radius: var(--radius); }
+.ph-btnrow button:hover, .ph-back:hover { background: var(--bg); }
+.ph-steprow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ph-steprow h3 { margin: 6px 0; }
+.ph-back { flex: none; padding: 5px 12px; min-height: 34px; font-size: .9em; }
+#phOutCustom { margin: 2px 0 4px 22px; }
+#phOutCustom .row input { width: 90px; }
+.ph-adv { margin: 8px 0 4px; border-top: 1px solid var(--line); padding-top: 4px; }
+.ph-adv > summary { cursor: pointer; padding: 8px 0; min-height: 36px; color: #4a5560; }
 
 /* ── 印刷プレビュー / 印刷 ── */
 #printOverlay { display: none; position: fixed; inset: 0; z-index: 350; background: #8a93a0; flex-direction: column; }
@@ -421,7 +443,7 @@ body.preview-open #printOverlay { display: flex; }
   .imp-preview { min-height: 200px; height: 34vh; flex: none; border-right: none; border-bottom: 1px solid var(--line); }
   .imp-side { width: 100%; }
   .ph-side { width: 100%; }
-  .ph-preview { min-height: 200px; height: 38vh; }
+  .ph-preview { min-height: 200px; height: 38vh; position: sticky; top: 0; z-index: 3; }   /* 設定を動かしても結果が見えるように上に固定 */
   :root { --touch: 44px; }
   .agroup button { min-height: 38px; }
   #actionbar { height: 56px; gap: 4px; }

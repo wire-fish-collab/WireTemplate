@@ -62,7 +62,7 @@ function boot() {
   if (params.get('demo') === 'print') openPrintPreview(doc);
   if (photoDemo) {
     openPhotoDialog(makeDemoPhoto(), {
-      name: 'demo-fish.png', mode: params.get('mode') === 'centerline' ? 'centerline' : 'outline',
+      name: 'demo-fish.png', mode: ['outline', 'centerline'].includes(params.get('mode')) ? params.get('mode') : undefined,
       threshold: params.has('thr') ? +params.get('thr') : undefined, invert: params.get('invert') === '1',
     });
   }

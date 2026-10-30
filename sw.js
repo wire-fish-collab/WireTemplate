@@ -8,7 +8,7 @@
 //   一覧は tools/build-sw-list.py がファイルツリーから作り直す（BEGIN/END の間だけ書き換わる）。
 // ・install の取得は HTTP キャッシュを通さない（cache: 'reload'）ので、Pages の max-age で古いファイルを拾わない。
 
-const CACHE = 'wt-v4';
+const CACHE = 'wt-v5';
 
 // BEGIN PRECACHE
 const PRECACHE = [
@@ -58,6 +58,7 @@ const PRECACHE = [
   'js/render/render.js',
   'js/trace/centerline.js',
   'js/trace/contour.js',
+  'js/trace/photoplan.js',
   'js/trace/pipeline.js',
   'js/trace/runner.js',
   'js/trace/threshold.js',

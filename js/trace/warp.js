@@ -71,6 +71,25 @@ export function detectPaperQuad(img) {
   }
   if (bestSize < MIN_PAPER_FRAC * dw * dh) return null;
 
+  // 照明ムラで紙の片側が暗いと、そこが Otsu の明るい側から外れて角が欠ける。
+  // 最大領域から「背景平均としきい値の中間」以上の画素へ広げる（ヒステリシス）
+  let bgSum = 0, bgN = 0;
+  for (let k = 0; k < lum.length; k++) if (lum[k] < t) { bgSum += lum[k]; bgN++; }
+  if (bgN) {
+    const tLow = (bgSum / bgN + t) / 2;
+    let head = 0, tail = 0;
+    for (let k = 0; k < label.length; k++) if (label[k] === bestId) queue[tail++] = k;
+    while (head < tail) {
+      const cur = queue[head++];
+      const cy = (cur / dw) | 0, cx = cur - cy * dw;
+      const nb = [cy > 0 ? cur - dw : -1, cy < dh - 1 ? cur + dw : -1, cx > 0 ? cur - 1 : -1, cx < dw - 1 ? cur + 1 : -1];
+      for (const n of nb) {
+        if (n < 0 || label[n] === bestId || lum[n] < tLow) continue;
+        label[n] = bestId; queue[tail++] = n;
+      }
+    }
+  }
+
   // 極値の画素（画素の角を座標にする: TL=(x,y) TR=(x+1,y) BR=(x+1,y+1) BL=(x,y+1)）
   let minS = Infinity, maxS = -Infinity, minD = Infinity, maxD = -Infinity;
   let tl = null, br = null, tr = null, bl = null;

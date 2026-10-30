@@ -6,6 +6,9 @@ import { detectPaperQuad, homography, applyH, warpQuad, rectify } from '../js/tr
 import { binarizeEx, otsu } from '../js/trace/threshold.js';
 import { thinZS, skeletonPolylines } from '../js/trace/centerline.js';
 import { traceImage } from '../js/trace/pipeline.js';
+import {
+  quadAspect, choosePaperOrient, aspectDiff, isConvexQuad, isFullQuad, fullQuad, sanitizeSettings, DEFAULT_SETTINGS,
+} from '../js/trace/photoplan.js';
 
 // ── 合成画像の道具 ──
 // strokes: [{ pts:[[x,y],...], w, v }]（線の太さ w、灰色の値 v）。paper(x,y) は紙の明るさ（既定 240）
@@ -253,5 +256,23 @@ export async function runTraceTests(report) {
     const sk = thinZS(cross, W, H);
     check('既定の skeletonPolylines: 十字は 2 本', skeletonPolylines(sk, W, H, {}).length === 2);
     check('clusterPx + euler 指定でも十字は 2 本', skeletonPolylines(sk, W, H, { clusterPx: 6, dirPx: 12, euler: true }).length === 2);
+  });
+
+  await safe('photoplan: 出力サイズの向き・四隅の検査・設定', () => {
+    const tall = [[10, 10], [310, 14], [316, 440], [6, 436]];     // 縦長（約 0.7）の台形
+    const wide = [[10, 10], [440, 14], [436, 310], [6, 306]];     // 横長
+    check('quadAspect: 縦長は 1 未満・横長は 1 より大', quadAspect(tall) < 1 && quadAspect(wide) > 1);
+    const pt = choosePaperOrient(quadAspect(tall), 210, 297), pl = choosePaperOrient(quadAspect(wide), 297, 210);
+    check('choosePaperOrient: 縦長 → 縦 210x297', pt.orient === 'portrait' && pt.w === 210 && pt.h === 297, JSON.stringify(pt));
+    check('choosePaperOrient: 横長 → 横 297x210（渡し方によらない）', pl.orient === 'landscape' && pl.w === 297 && pl.h === 210, JSON.stringify(pl));
+    check('aspectDiff', Math.abs(aspectDiff(1.1, 1) - 0.1) < 1e-9 && aspectDiff(1, 1) === 0);
+    check('isConvexQuad: 台形は true', isConvexQuad(tall, 100));
+    check('isConvexQuad: 2隅を入れ替えた砂時計は false', !isConvexQuad([tall[0], tall[2], tall[1], tall[3]], 100));
+    check('isConvexQuad: 一直線は false', !isConvexQuad([[0, 0], [10, 10], [20, 20], [30, 30]], 1));
+    check('isConvexQuad: 面積が小さすぎれば false', !isConvexQuad([[0, 0], [2, 0], [2, 2], [0, 2]], 100));
+    check('fullQuad / isFullQuad', isFullQuad(fullQuad(640, 480), 640, 480) && !isFullQuad(fullQuad(640, 480, 0.02), 640, 480));
+    check('sanitizeSettings: 壊れた入力は既定値', JSON.stringify(sanitizeSettings('{oops')) === JSON.stringify(DEFAULT_SETTINGS) && sanitizeSettings(null).mode === 'centerline');
+    const st = sanitizeSettings({ mode: 'outline', off: 999, gapMm: -3, borderMm: 'x', outSel: 'custom', euler: false });
+    check('sanitizeSettings: 範囲に収め、型の違うものは既定値', st.mode === 'outline' && st.off === 60 && st.gapMm === 0 && st.borderMm === 3 && st.outSel === 'custom' && st.euler === false, JSON.stringify(st));
   });
 }
