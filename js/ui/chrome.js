@@ -2,15 +2,18 @@
 //
 // HTML 側のボタン（id / data-cmd / data-tool）に、editor・ops・各ツールの関数をつなぐ。
 // 狭い画面では「メニュー」ボタンでファイル操作のボタン群を開閉する。
-// アクションバーは現在のツールに応じてグループを出し分ける（data-tools 属性）。
+// アクションバーは現在のツールのグループだけを出す（data-tools 属性）。さらにグループの中のボタンは、
+// 今の状態で使えるものだけを出し（SHOW の判定。使えないものは hidden）、1 つも出ないグループでは
+// 操作の説明文（.ahint）だけを出す。行の高さは固定なので、出し入れしても画面は跳ねない。
 
 import { doc } from '../model/doc.js';
 import { editor } from '../editor/editor.js';
 import * as ops from '../editor/ops.js';
 import { penFinish, penTool } from '../editor/tools/pen.js';
 import { deleteAnchors, toggleClosedSel, convertAnchors, toggleBreak } from '../editor/tools/direct.js';
-import { filletApply, filletCancel, initFilletUi } from '../editor/tools/fillet.js';
+import { filletApply, filletCancel, initFilletUi, filletPicked } from '../editor/tools/fillet.js';
 import { ICONS } from './icons.js';
+import { initSelMenu } from './selmenu.js';
 import { t, getLang, setLang, onLangChange, applyI18n } from '../i18n.js';
 
 const CMDS = {
@@ -38,6 +41,19 @@ const CMDS = {
   filletCancel: () => filletCancel(),
 };
 
+// アクションバーのボタンの表示条件（data-cmd 別）。無いものは常に表示
+const SHOW = {
+  flipH: () => editor.sel.size > 0,
+  flipV: () => editor.sel.size > 0,
+  penFinish: () => penTool.active,
+  toggleClosed: () => editor.selPaths().some((p) => p.anchors.length >= 2),
+  convert: () => editor.anchorSel.length > 0,
+  breakToggle: () => editor.anchorSel.length > 0 || editor.breakMode,
+  deleteAnchor: () => editor.anchorSel.length > 0,
+  filletApply: () => filletPicked(),
+  filletCancel: () => filletPicked(),
+};
+
 export function initChrome() {
   // アイコン
   document.querySelectorAll('[data-icon]').forEach((el) => { el.insertAdjacentHTML('afterbegin', ICONS[el.dataset.icon] || ''); });
@@ -51,6 +67,7 @@ export function initChrome() {
     b.addEventListener('click', () => { const f = CMDS[b.dataset.cmd]; if (f) f(); });
   });
   initFilletUi();
+  initSelMenu();
   // ズーム
   document.getElementById('btnFit').addEventListener('click', () => editor.fitPaper());
   document.getElementById('btnZoomIn').addEventListener('click', () => editor.view.zoomCenter(1.25));
@@ -81,13 +98,20 @@ export function initChrome() {
     document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === editor.toolId));
     document.querySelectorAll('.agroup[data-tools]').forEach((g) => {
       g.hidden = !g.dataset.tools.split(' ').includes(editor.toolId);
+      if (g.hidden) return;
+      // ボタンの表示条件 → 1 つも出ないときだけ説明文を出す（data-always の説明文は常に出す）
+      let any = false;
+      g.querySelectorAll('button[data-cmd]').forEach((b) => {
+        const f = SHOW[b.dataset.cmd];
+        b.hidden = f ? !f() : false;
+        if (!b.hidden) any = true;
+      });
+      g.querySelectorAll('.ahint').forEach((h) => { h.hidden = any && !h.hasAttribute('data-always'); });
     });
     document.getElementById('btnUndo').disabled = !doc.canUndo;
     document.getElementById('btnRedo').disabled = !doc.canRedo;
     const br = document.querySelector('[data-cmd="breakToggle"]');
     if (br) br.classList.toggle('active', editor.breakMode);
-    const pf = document.querySelector('[data-cmd="penFinish"]');
-    if (pf) pf.disabled = !penTool.active;
   };
   editor.on((what) => { if (what !== 'doc-live') refresh(); });
   refresh();

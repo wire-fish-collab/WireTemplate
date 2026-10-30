@@ -22,17 +22,17 @@ import { fitCurve } from '../js/geom/fit.js';
 import { traceContours } from '../js/trace/contour.js';
 import { thinZS, skeletonPolylines } from '../js/trace/centerline.js';
 import { pathsFromBinary, traceImage } from '../js/trace/pipeline.js';
-import { normalizeUnderlay, normalizeState } from '../js/model/doc.js';
+import { normalizeUnderlay, normalizeState, underlayCornerScale, fitUnderlay } from '../js/model/doc.js';
 import { cubicPoint as cpt } from '../js/geom/bezier.js';
 import { planFillet, applyFillet, cornerSegs, isStraightSeg, arcToBeziers, radiusFromTangentPoint, radiusFromTangentDist, cornerGeometry } from '../js/geom/fillet.js';
 import { polylinePath, nearestOnPath } from '../js/model/path.js';
 import {
   safeArea, pageMargins, contentBox, designArea, correctionFactor, clampMeasured, planSinglePage,
   getSafe, defaultSafe, isIOSDevice, clampSafe, SAFE_DEFAULT, SAFE_MIN, SAFE_MAX, PAGE_SLACK, MIN_MARGIN, DEFAULT_MARGIN,
-  pageBox, clampSlack, slackOf, SLACK_MAX, SLACK_DEFAULT_IOS,
+  pageBox, clampSlack, slackOf, SLACK_MAX, SLACK_DEFAULT_IOS, offsetShift,
 } from '../js/print/safe.js';
 import { planPages, TILE, correctionPercent, buildTestPage } from '../js/print/print.js';
-import { contentBounds } from '../js/render/render.js';
+import { contentBounds, renderContent } from '../js/render/render.js';
 import { estimateTextWidth } from '../js/util.js';
 
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
@@ -895,4 +895,100 @@ export async function runAll(report, loadFixture) {
     check('SVG書き出しに下絵は含まれない', !/<image/.test(buildSvg(d)) && !/data:image/.test(buildSvg(d)));
     check('印刷ページに下絵は含まれない', !/<image/.test(buildPrintPages(d, { safe: S0 }).pages.join('')));
   });
+
+  // ── 印刷の中央寄せ・位置のずれ補正・広く印刷 ──
+  await safe('印刷: 用紙の中央に寄せる', () => {
+    const A4 = { w: 210, h: 297 };
+    const bb = { minX: 20, minY: 30, maxX: 120, maxY: 80 };
+    const da = designArea(A4, 1, S0);
+    const c = planSinglePage(bb, A4, 1, 0.3, S0, { center: true });
+    check('中央寄せ: 内容の中心がページが映す範囲の中心に来る',
+      c.fits && close(c.viewBox.x + c.viewBox.w / 2, 70, 1e-9) && close(c.viewBox.y + c.viewBox.h / 2, 55, 1e-9)
+      && c.viewBox.w === da.w && c.viewBox.h === da.h);
+    const o = planSinglePage(bb, A4, 1, 0.3, S0);
+    check('中央寄せなし(従来): 安全域の左上のまま', o.viewBox.x === 15 && o.viewBox.y === 20);
+    const f87 = correctionFactor(87);
+    const c2 = planSinglePage(bb, A4, f87, 0.3, S0, { center: true });
+    const da2 = designArea(A4, f87, S0);
+    check('補正ありでも中央寄せ(範囲は安全域/倍率)', close(c2.viewBox.w, da2.w, 1e-9) && close(c2.viewBox.x + c2.viewBox.w / 2, 70, 1e-9));
+    check('収まらない内容は中央寄せでも分割', !planSinglePage({ minX: 0, minY: 0, maxX: 200, maxY: 50 }, A4, 1, 0.3, S0, { center: true }).fits);
+    const none = planSinglePage(null, A4, 1, 0.3, S0, { center: true });
+    check('内容なしは1ページ', none.fits);
+
+    // buildPrintPages 経由: 実際の viewBox で確認
+    const d = new Doc();
+    buildDemo(d);
+    const cb = contentBounds(d);
+    const vbOf = (page) => page.match(/viewBox="([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"/).slice(1).map(Number);
+    const r1 = buildPrintPages(d, { safe: S0, center: true });
+    const v1 = vbOf(r1.pages[0]);
+    check('buildPrintPages(center): 内容全体の中心がページの中心', !r1.tiled && close(v1[0] + v1[2] / 2, (cb.minX + cb.maxX) / 2, 0.01) && close(v1[1] + v1[3] / 2, (cb.minY + cb.maxY) / 2, 0.01));
+    const r0 = buildPrintPages(d, { safe: S0 });
+    const v0 = vbOf(r0.pages[0]);
+    check('buildPrintPages(既定): 従来どおり(中央寄せしない)', v0[0] === planSinglePage(cb, paperDims(d.page), 1, 0.3, S0).viewBox.x);
+    const r2 = buildPrintPages(d, { safe: S0, center: true, shift: { x: 3, y: -2 } });
+    const v2 = vbOf(r2.pages[0]);
+    check('ずれ補正: 右へ3mm・上へ2mm = 映す範囲が逆向きに動く', close(v2[0], v1[0] - 3, 0.01) && close(v2[1], v1[1] + 2, 0.01) && close(v2[2], v1[2], 0.01));
+    check('ずれ補正なしの結果にも shift {0,0} が入る', r1.shift.x === 0 && r1.shift.y === 0 && r2.shift.x === 3);
+    const t0 = buildTestPage({ safe: S0 });
+    check('テストページには中央寄せ・ずれ補正を掛けない(viewBox 左上は 0 0)', /viewBox="0 0 /.test(t0.pages[0]));
+  });
+  await safe('印刷: 位置のずれ補正の計算', () => {
+    check('左 10・右 14 → 右へ 2mm', offsetShift({ left: 10, right: 14 }).x === 2);
+    check('上 18・下 12 → 上へ 3mm(負)', offsetShift({ top: 18, bottom: 12 }).y === -3);
+    check('空欄は使わない', offsetShift({ left: '', right: 14, top: 5, bottom: '' }).x === 0 && offsetShift({ left: '', right: 14, top: 5, bottom: '' }).y === 0);
+    check('片側だけでは使わない・未指定は 0', offsetShift({ left: 5 }).x === 0 && offsetShift().x === 0 && offsetShift().y === 0);
+    check('文字列の数も受ける', offsetShift({ left: '10', right: '13' }).x === 1.5);
+    check('ずらす量は ±20mm に丸める', offsetShift({ left: 0, right: 90 }).x === 20 && offsetShift({ left: 90, right: 0 }).x === -20);
+    check('負の実測は無効', offsetShift({ left: -5, right: 10 }).x === 0);
+  });
+  await safe('印刷: 余白の既定は 5mm（端末の印刷余白だけで決まる）', () => {
+    check('新規ドキュメントの既定余白は 5mm', DEFAULT_MARGIN === 5 && defaultState().page.margin === 5);
+    check('既存ファイルの余白(20)はそのまま', normalizeState({ page: { margin: 20 } }).page.margin === 20);
+    check('既定余白でも実効余白は端末の安全余白(S0)になる', pageMargins({ margin: DEFAULT_MARGIN }, S0).left === 15 && pageMargins({ margin: DEFAULT_MARGIN }, S0).top === 20);
+    const wide = { left: 5, right: 5, top: 5, bottom: 5, lr: 5, tb: 5, slack: 0 };
+    check('端末の余白を 5mm にすると A4 の印刷範囲が 200x287', safeArea({ w: 210, h: 297 }, wide).w === 200 && safeArea({ w: 210, h: 297 }, wide).h === 287
+      && contentBox({ w: 210, h: 297 }, { margin: DEFAULT_MARGIN }, wide).minX === 5);
+  });
+
+  // ── 細い表示（編集画面専用）──
+  await safe('細い表示: 編集画面だけ。印刷・SVG書き出しは実寸の太さのまま', () => {
+    const d = new Doc();
+    d.addPath(circlePath(50, 50, 20));
+    d.paths[0].strokeMm = 3;
+    const thin = renderContent(d, { gray: false, thin: true });
+    const norm = renderContent(d, { gray: false });
+    check('thin: 画面上 1.5px・non-scaling-stroke・半透明', /stroke-width="1\.5"/.test(thin) && /vector-effect="non-scaling-stroke"/.test(thin) && /stroke-opacity/.test(thin));
+    check('通常: 実寸の太さ(3mm)で vector-effect なし', /stroke-width="3"/.test(norm) && !/vector-effect/.test(norm));
+    check('印刷ページ・SVG書き出しに vector-effect は入らない', !/vector-effect/.test(buildPrintPages(d, { safe: S0 }).pages.join('')) && !/vector-effect/.test(buildSvg(d)));
+  });
+
+  // ── 下絵: 四隅の拡大縮小・用紙に合わせる ──
+  await safe('下絵: 四隅ハンドルの拡大縮小(縦横比維持・対角固定)', () => {
+    const o = { x: 10, y: 20, w: 100, h: 50 };
+    const se = underlayCornerScale(o, 'se', [210, 120]);
+    check('右下を倍の位置へ → 2倍・左上固定', se.x === 10 && se.y === 20 && close(se.w, 200, 1e-9) && close(se.h, 100, 1e-9));
+    const nw = underlayCornerScale(o, 'nw', [-40, -5]);
+    check('左上を引く → 右下固定で 1.5倍', close(nw.x, -40, 1e-9) && close(nw.y, -5, 1e-9) && close(nw.w, 150, 1e-9) && close(nw.h, 75, 1e-9));
+    const ne = underlayCornerScale(o, 'ne', [60, 20]);
+    check('右上を縮める → 左下固定・縦横比維持', close(ne.w / ne.h, 2, 1e-9) && close(ne.x, 10, 1e-9) && close(ne.y + ne.h, 70, 1e-9));
+    const sw = underlayCornerScale(o, 'sw', [10, 70]);
+    check('位置が変わらなければそのまま', close(sw.w, 100, 1e-9) && close(sw.h, 50, 1e-9) && close(sw.x, 10, 1e-9) && close(sw.y, 20, 1e-9));
+    const tiny = underlayCornerScale(o, 'se', [10, 20]);
+    check('小さくしすぎても幅 5mm 未満にはならない', close(tiny.w, 5, 1e-9) && close(tiny.h, 2.5, 1e-9));
+    const diag = underlayCornerScale(o, 'se', [210, 20]);   // 斜め方向のずれは対角方向に射影される
+    check('斜めの引き方でも縦横比は常に維持', close(diag.w / diag.h, 2, 1e-9));
+  });
+  await safe('下絵: 用紙に合わせる', () => {
+    const A4 = { w: 210, h: 297 };
+    const same = fitUnderlay({ w: 2100, h: 2970 }, A4);
+    check('A4 と同じ比 → 用紙全面 210x297', same.x === 0 && same.y === 0 && same.w === 210 && same.h === 297);
+    const near = fitUnderlay({ w: 1000, h: 1410 }, A4);
+    check('ほぼ同じ比(差3%以内)も用紙全面', near.w === 210 && near.h === 297);
+    const land = fitUnderlay({ w: 400, h: 300 }, A4);
+    check('比が違う → 比を保って収め、中央に置く', close(land.w, 210, 1e-9) && close(land.h, 157.5, 1e-9) && close(land.x, 0, 1e-9) && close(land.y, (297 - 157.5) / 2, 1e-9));
+    const tall = fitUnderlay({ w: 100, h: 400 }, A4);
+    check('縦長は高さに合わせる', close(tall.h, 297, 1e-9) && close(tall.w, 74.25, 1e-9) && close(tall.x, (210 - 74.25) / 2, 1e-9));
+  });
+
 }

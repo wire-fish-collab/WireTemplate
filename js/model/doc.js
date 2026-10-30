@@ -59,6 +59,31 @@ export function normalizeUnderlay(u) {
   };
 }
 
+// 下絵の四隅ハンドルでの拡大縮小（縦横比を保ち、つかんだ角の対角を固定する）。
+//   o = 操作開始時の { x, y, w, h }、corner = 'nw'|'ne'|'sw'|'se'、pt = いまのポインター位置(mm)。
+//   つかんだ角から対角への向きにポインターを射影して倍率を決めるので、斜めになぞっても滑らかに動く。
+//   幅は minW(mm) 未満にしない。返り値: { x, y, w, h }
+export function underlayCornerScale(o, corner, pt, minW = 5) {
+  const fx = corner.includes('e') ? 1 : -1, fy = corner.includes('s') ? 1 : -1;
+  const ax = fx > 0 ? o.x : o.x + o.w, ay = fy > 0 ? o.y : o.y + o.h;   // 固定する対角
+  const gx = fx > 0 ? o.x + o.w : o.x, gy = fy > 0 ? o.y + o.h : o.y;   // つかんだ角
+  const vx = gx - ax, vy = gy - ay;
+  let s = ((pt[0] - ax) * vx + (pt[1] - ay) * vy) / (vx * vx + vy * vy);
+  s = Math.max(s, minW / o.w);
+  const w = o.w * s, h = o.h * s;
+  return { x: fx > 0 ? ax : ax - w, y: fy > 0 ? ay : ay - h, w, h };
+}
+
+// 下絵を用紙 pd = {w,h} に合わせた位置・大きさ。縦横比が用紙とほぼ同じ（差 tol 以内）なら用紙全面、
+// 違うときは縦横比を保って用紙に収まる最大の大きさにして中央に置く。返り値: { x, y, w, h }
+export function fitUnderlay(u, pd, tol = 0.03) {
+  const ua = u.w / u.h, pa = pd.w / pd.h;
+  if (Math.abs(ua / pa - 1) <= tol) return { x: 0, y: 0, w: pd.w, h: pd.h };
+  const k = Math.min(pd.w / u.w, pd.h / u.h);
+  const w = u.w * k, h = u.h * k;
+  return { x: (pd.w - w) / 2, y: (pd.h - h) / 2, w, h };
+}
+
 // 読み込んだ JSON を安全に補完（欠けた項目は既定値で埋める）
 export function normalizeState(o) {
   const d = defaultState();

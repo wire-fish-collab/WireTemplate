@@ -20,6 +20,8 @@ const report = (name, ok, detail = '') => {
 };
 
 await runAll(report, async (name) => readFileSync(join(here, 'fixtures', name), 'utf8'));
+const { runTraceTests } = await import('./cases_trace.js');
+await runTraceTests(report);
 
 // ── i18n キーの網羅チェック: ソース中の t('...') と data-i18n の全キーが ja/en に存在すること ──
 function walk(dir, out = []) {

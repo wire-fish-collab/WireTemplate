@@ -54,36 +54,22 @@
     </div>
   </header>
 
-  <!-- ═══ アクションバー: ツールに応じて出し分け ═══ -->
+  <!-- ═══ アクションバー: 現在のツールのボタンだけを出す。今使えないボタンは hidden にし、1 つも無いときは説明文だけを出す（chrome.js） ═══ -->
   <div id="actionbar">
-    <div class="agroup" data-tools="select direct text">
-      <button data-cmd="duplicate" data-i18n="act.duplicate"></button>
-      <button data-cmd="delete" data-i18n="act.delete"></button>
-    </div>
     <div class="agroup" data-tools="select">
-      <button data-cmd="flipH" data-i18n="act.flipH"></button>
-      <button data-cmd="flipV" data-i18n="act.flipV"></button>
-    </div>
-    <div class="agroup" data-tools="select">
-      <button data-cmd="alignL" data-i18n="act.alignL"></button>
-      <button data-cmd="alignHC" data-i18n="act.alignHC"></button>
-      <button data-cmd="alignR" data-i18n="act.alignR"></button>
-      <button data-cmd="alignT" data-i18n="act.alignT"></button>
-      <button data-cmd="alignVC" data-i18n="act.alignVC"></button>
-      <button data-cmd="alignB" data-i18n="act.alignB"></button>
-      <button data-cmd="distH" data-i18n="act.distH"></button>
-      <button data-cmd="distV" data-i18n="act.distV"></button>
-      <button data-cmd="arrange" data-i18n="act.arrange" data-i18n-title="tip.arrange"></button>
+      <button class="abtn" data-cmd="flipH" data-icon="flipH" hidden><span data-i18n="act.flipH"></span></button>
+      <button class="abtn" data-cmd="flipV" data-icon="flipV" hidden><span data-i18n="act.flipV"></span></button>
+      <span class="ahint" data-i18n="hint.select"></span>
     </div>
     <div class="agroup" data-tools="pen">
-      <button data-cmd="penFinish" data-i18n="act.penFinish" data-i18n-title="tip.penFinish"></button>
+      <button class="abtn primary" data-cmd="penFinish" data-icon="finish" data-i18n-title="tip.penFinish" hidden><span data-i18n="act.penFinish"></span></button>
       <span class="ahint" data-i18n="hint.pen"></span>
     </div>
     <div class="agroup" data-tools="direct">
-      <button data-cmd="toggleClosed" data-i18n="act.toggleClosed" data-i18n-title="tip.toggleClosed"></button>
-      <button data-cmd="convert" data-i18n="act.convert" data-i18n-title="tip.convert"></button>
-      <button data-cmd="breakToggle" data-i18n="act.breakToggle" data-i18n-title="tip.breakToggle"></button>
-      <button data-cmd="deleteAnchor" data-i18n="act.deleteAnchor"></button>
+      <button class="abtn" data-cmd="toggleClosed" data-icon="loop" data-i18n-title="tip.toggleClosed" hidden><span data-i18n="act.toggleClosed"></span></button>
+      <button class="abtn" data-cmd="convert" data-icon="convert" data-i18n-title="tip.convert" hidden><span data-i18n="act.convert"></span></button>
+      <button class="abtn" data-cmd="breakToggle" data-icon="unlink" data-i18n-title="tip.breakToggle" hidden><span data-i18n="act.breakToggle"></span></button>
+      <button class="abtn" data-cmd="deleteAnchor" data-icon="delpoint" hidden><span data-i18n="act.deleteAnchor"></span></button>
       <span class="ahint" data-i18n="hint.direct"></span>
     </div>
     <div class="agroup" data-tools="addanchor">
@@ -95,16 +81,12 @@
     <div class="agroup" data-tools="fillet">
       <label class="afield"><span data-i18n="fillet.radius"></span>
         <input id="inFilletR" type="number" min="0.1" max="1000" step="0.5" inputmode="decimal" autocomplete="off"> mm</label>
-      <button data-cmd="filletApply" class="primary" data-i18n="fillet.apply"></button>
-      <button data-cmd="filletCancel" data-i18n="fillet.cancel"></button>
-      <span class="ahint" id="filletInfo"></span>
+      <button class="abtn primary" data-cmd="filletApply" data-icon="finish" hidden><span data-i18n="fillet.apply"></span></button>
+      <button class="abtn" data-cmd="filletCancel" data-icon="cancel" hidden><span data-i18n="fillet.cancel"></span></button>
+      <span class="ahint" id="filletInfo" data-always></span>
     </div>
     <div class="agroup" data-tools="text">
       <span class="ahint" data-i18n="hint.text"></span>
-    </div>
-    <div class="agroup" data-tools="select direct pen addanchor delanchor fillet text">
-      <button data-cmd="relabel" data-i18n="act.relabel" data-i18n-title="tip.relabel"></button>
-      <button data-cmd="placeAnnots" data-i18n="act.placeAnnots" data-i18n-title="tip.placeAnnots"></button>
     </div>
   </div>
 
@@ -160,12 +142,25 @@
           </div>
         </details>
 
+        <details class="psec" id="placeSec" open>
+          <summary data-i18n="place.title"></summary>
+          <div class="place-row">
+            <button id="btnAlignH" class="wide popbtn" aria-haspopup="menu" aria-expanded="false"><span data-i18n="place.h"></span></button>
+            <button id="btnAlignV" class="wide popbtn" aria-haspopup="menu" aria-expanded="false"><span data-i18n="place.v"></span></button>
+          </div>
+          <button class="wide" data-cmd="arrange" data-i18n="act.arrange" data-i18n-title="tip.arrange"></button>
+          <button class="wide" data-cmd="relabel" data-i18n="act.relabel" data-i18n-title="tip.relabel"></button>
+          <button class="wide" data-cmd="placeAnnots" data-i18n="act.placeAnnots" data-i18n-title="tip.placeAnnots"></button>
+        </details>
+
         <details class="psec" id="underSec" open hidden>
           <summary data-i18n="under.title"></summary>
           <label class="row"><span data-i18n="under.opacity"></span><input id="inUnderOpacity" type="range" min="5" max="100" step="5" class="rng"></label>
           <label class="row chk"><input id="inUnderVisible" type="checkbox"><span data-i18n="under.visible"></span></label>
           <label class="row chk"><input id="inUnderUnlock" type="checkbox"><span data-i18n="under.unlock"></span></label>
           <label class="row"><span data-i18n="under.width"></span><span class="inl"><input id="inUnderW" type="number" step="1" min="5" max="3000" inputmode="decimal"> mm</span></label>
+          <button id="btnUnderFit" class="wide" data-i18n="under.fit"></button>
+          <label class="row chk"><input id="inUnderThin" type="checkbox"><span data-i18n="under.thin"></span></label>
           <p class="hint" data-i18n="under.hint"></p>
           <button id="btnUnderRemove" class="wide" data-i18n="under.remove"></button>
         </details>
@@ -364,6 +359,10 @@
     <div class="pb-text">
       <b data-i18n="print.title"></b> <span id="printInfo"></span>
       <div class="notice" data-i18n="print.notice"></div>
+      <div class="notice pb-unmeasured" id="printUnmeasured" hidden>
+        <span data-i18n="print.unmeasured"></span>
+        <span id="printUnmeasuredIos" data-i18n="print.unmeasured.ios" hidden></span>
+      </div>
       <div class="pb-corr">
         <label><span data-i18n="print.corr.label"></span>
           <input id="printMeasured" type="number" value="100" min="80" max="120" step="0.1" inputmode="decimal"> mm</label>
@@ -378,9 +377,23 @@
           <input id="printMarginTB" type="number" min="3" max="40" step="1" inputmode="decimal"> mm</label>
         <label><span data-i18n="print.margin.slack"></span>
           <input id="printSlack" type="number" min="0" max="30" step="1" inputmode="decimal"> mm</label>
+        <button id="printMarginWide" type="button" data-i18n="print.margin.wide" data-i18n-title="print.margin.widetip"></button>
         <button id="printMarginReset" type="button" data-i18n="print.margin.reset"></button>
         <span class="notice" data-i18n="print.margin.hint"></span>
         <span class="notice" data-i18n="print.margin.slackhint"></span>
+      </div>
+      <div class="pb-corr pb-layout">
+        <label class="chk" data-i18n-title="print.center.hint"><input id="printCenter" type="checkbox"><span data-i18n="print.center"></span></label>
+        <details class="pb-details" id="printOffsetBox">
+          <summary data-i18n="print.off.title"></summary>
+          <div class="pb-corr">
+            <label><span data-i18n="print.off.l"></span> <input id="printOffL" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+            <label><span data-i18n="print.off.r"></span> <input id="printOffR" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+            <label><span data-i18n="print.off.t"></span> <input id="printOffT" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+            <label><span data-i18n="print.off.b"></span> <input id="printOffB" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+          </div>
+          <span class="notice" data-i18n="print.off.hint"></span>
+        </details>
       </div>
     </div>
     <div class="pb-actions">

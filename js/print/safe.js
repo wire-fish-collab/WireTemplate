@@ -28,7 +28,7 @@ export const SAFE_MIN = 3, SAFE_MAX = 40;         // 端末の安全余白とし
 export const SAFE_DEFAULT = { lr: 15, tb: 20 };   // 標準（Mac・Windows・Android など）
 export const SAFE_DEFAULT_IOS = { lr: 15, tb: 25 };   // iPhone / iPad（Safari が上下にヘッダー/フッターを足す）
 export const MIN_MARGIN = 3;        // ドキュメント余白入力の下限
-export const DEFAULT_MARGIN = 20;   // 新規ドキュメントの既定余白
+export const DEFAULT_MARGIN = 5;    // 新規ドキュメントの既定余白。実効余白は端末の印刷余白との max なので、小さくしておけば端末側の設定だけで決まる
 export const SLACK_DEFAULT = 2, SLACK_DEFAULT_IOS = 12;   // 下端の予備(mm)の標準: ページ箱を安全域よりこれだけ低くして 2 枚目への溢れを防ぐ
 export const PAGE_SLACK = SLACK_DEFAULT;                  // （旧名。非 iOS の標準値）
 export const SLACK_MIN = 0, SLACK_MAX = 30;               // 下端の予備として受け付ける範囲(mm)
@@ -155,15 +155,34 @@ export function designArea(paper, factor = 1, safe = getSafe()) {
 // 内容の外接矩形 bb が 1 ページに収まるか。収まるなら、そのページが映す設計座標の範囲(viewBox)を返す。
 //   補正なし: bb が安全域の内側なら、用紙上の本来の位置のまま（viewBox = 安全域）。
 //   補正あり: 映す範囲が安全域/factor に縮むので、bb が収まるよう左上から必要なだけずらす。
+//   opts.center: true なら、bb の中心をページが映す範囲（designArea）の中心に合わせる
+//     （用紙上の位置は問わず、収まる内容を上下左右の中央に置く。収まらない場合の判定は同じ）。
 // bb が null（内容なし）のときも 1 ページ。返り値: { fits, viewBox:{x,y,w,h} }
-export function planSinglePage(bb, paper, factor = 1, tol = 0.3, safe = getSafe()) {
+export function planSinglePage(bb, paper, factor = 1, tol = 0.3, safe = getSafe(), opts = {}) {
   const sa = safeArea(paper, safe);
   const da = designArea(paper, factor, safe);
   if (!bb) return { fits: true, viewBox: { x: sa.x, y: sa.y, w: da.w, h: da.h } };
   const bw = bb.maxX - bb.minX, bh = bb.maxY - bb.minY;
   if (bw > da.w + tol || bh > da.h + tol) return { fits: false, viewBox: null };
+  if (opts.center) {
+    return { fits: true, viewBox: { x: (bb.minX + bb.maxX) / 2 - da.w / 2, y: (bb.minY + bb.maxY) / 2 - da.h / 2, w: da.w, h: da.h } };
+  }
   // 左上は安全域の左上。bb が右・下にはみ出すときだけ、bb の右下が収まる位置までずらす
   const x = Math.min(bb.minX, Math.max(sa.x, bb.maxX - da.w));
   const y = Math.min(bb.minY, Math.max(sa.y, bb.maxY - da.h));
   return { fits: true, viewBox: { x, y, w: da.w, h: da.h } };
+}
+
+// ── 位置のずれ補正 ──
+// テストページを印刷して、紙の端から印刷された枠までの余白（左・右・上・下 mm）を測った値から、
+// 印刷全体を何 mm ずらせば紙の中央に来るかを求める。枠が左に寄っていれば（左 < 右）右へ、上に寄っていれば下へ。
+// 空欄・数でない値は「使わない」（その軸は 0）。ずらす量は ±OFFSET_MAX に丸める。
+export const OFFSET_MAX = 20;
+export function offsetShift({ left, right, top, bottom } = {}) {
+  const ok = (v) => v !== '' && v !== null && v !== undefined && isFinite(+v) && +v >= 0;
+  const cl = (v) => Math.round(Math.max(-OFFSET_MAX, Math.min(OFFSET_MAX, v)) * 10) / 10;
+  return {
+    x: ok(left) && ok(right) ? cl((+right - +left) / 2) : 0,
+    y: ok(top) && ok(bottom) ? cl((+bottom - +top) / 2) : 0,
+  };
 }

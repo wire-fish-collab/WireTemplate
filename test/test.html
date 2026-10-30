@@ -22,6 +22,7 @@
 <div id="list"></div>
 <script type="module">
   import { runAll } from './cases.js';
+  import { runTraceTests } from './cases_trace.js';
   const list = document.getElementById('list'), sum = document.getElementById('sum');
   let pass = 0, fail = 0;
   const report = (name, ok, detail = '') => {
@@ -32,7 +33,7 @@
     list.appendChild(d);
   };
   const fixture = async (name) => (await fetch('./fixtures/' + name)).text();
-  try { await runAll(report, fixture); } catch (e) { report('テスト実行中の例外', false, e && e.stack || e); }
+  try { await runAll(report, fixture); await runTraceTests(report); } catch (e) { report('テスト実行中の例外', false, e && e.stack || e); }
   sum.textContent = `${pass} passed, ${fail} failed`;
   sum.className = fail ? 'ng' : 'ok';
   document.title = (fail ? 'FAIL ' : 'PASS ') + `${pass}/${pass + fail} — WireTemplate テスト`;

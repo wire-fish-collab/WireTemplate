@@ -14,9 +14,11 @@ import { annotLayout } from '../annot/labels.js';
 import { titleLayout } from '../annot/titleblock.js';
 import { summaryLayout } from '../annot/summary.js';
 import { textObjLayout } from '../render/render.js';
-import { fmt, unionRects, pointInRect } from '../util.js';
+import { fmt, unionRects, pointInRect, storageGet, storageSet } from '../util.js';
 import { contentBox } from '../print/safe.js';
 import { BLUE, ovPath, ovRect } from './overlay.js';
+
+const THIN_KEY = 'wiretemplate.thin.v1';   // 「線を細く表示」（'0' で OFF。既定 ON。プロジェクトには保存しない）
 
 export const editor = {
   doc,
@@ -28,6 +30,7 @@ export const editor = {
   anchorSel: [],        // [{pid, i}]
   breakMode: false,     // ハンドルの対称性を壊して動かす（タッチ用トグル）
   listeners: new Set(),
+  renderHooks: new Set(),   // 描き直しのたびに呼ぶ関数（選択の近くに出す HTML の部品の位置合わせ用）
   _raf: 0,
 
   init(svg) {
@@ -53,6 +56,7 @@ export const editor = {
   registerTools(tools) { this.tools = tools; },
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
+  onRender(fn) { this.renderHooks.add(fn); return () => this.renderHooks.delete(fn); },
   emit(what, arg) { for (const fn of this.listeners) fn(what, arg); },
 
   setTool(id) {
@@ -154,17 +158,20 @@ export const editor = {
       + `<rect x="0" y="0" width="${fmt(pd.w)}" height="${fmt(pd.h)}" fill="#fff"/>`
       + `<rect x="${fmt(cb.minX)}" y="${fmt(cb.minY)}" width="${fmt(cb.maxX - cb.minX)}" height="${fmt(cb.maxY - cb.minY)}" fill="none" stroke="#9db4d6" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`;
     this.renderUnderlay();
-    v.layerContent.innerHTML = renderContent(doc, { gray: false });
+    const thin = this.isThin();
+    v.layerContent.innerHTML = renderContent(doc, { gray: false, thin });
 
     const ov = [];
-    // 選択中の太さ付きハイライト
+    // 選択中の太さ付きハイライト（細い表示のときは、下絵を隠さないよう画面上 4px の細い帯）
     for (const p of this.selPaths()) {
       if (p.anchors.length < 1) continue;
-      ov.push(`<path d="${pathToD(p)}" fill="none" stroke="${BLUE}" stroke-opacity=".28" stroke-width="${fmt(p.strokeMm + 5 * k)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      const w = thin ? 'stroke-width="4" vector-effect="non-scaling-stroke"' : `stroke-width="${fmt(p.strokeMm + 5 * k)}"`;
+      ov.push(`<path d="${pathToD(p)}" fill="none" stroke="${BLUE}" stroke-opacity=".28" ${w} stroke-linecap="round" stroke-linejoin="round"/>`);
     }
     for (const x of this.selTexts()) ov.push(ovRect(textObjLayout(x).rect, { dash: '3 2' }));
     if (this.tool && this.tool.overlay) ov.push(this.tool.overlay(k));
     v.layerOverlay.innerHTML = ov.join('');
+    for (const fn of this.renderHooks) fn();
   },
 
   // 下絵: <image> を1つ使い回し、画像（dataUrl）が変わったときだけ href を差し替える
@@ -186,6 +193,11 @@ export const editor = {
     img.setAttribute('width', fmt(u.w)); img.setAttribute('height', fmt(u.h));
     img.setAttribute('opacity', fmt(u.opacity, 2));
   },
+
+  // 「線を細く表示」の設定（端末ごと。既定 ON）。実際に細くするのは下絵が表示されている間だけ
+  get thinPref() { return storageGet(THIN_KEY) !== '0'; },
+  setThinPref(on) { storageSet(THIN_KEY, on ? '1' : '0'); this.requestRender(); },
+  isThin() { const u = doc.underlay; return !!(u && u.visible && this.thinPref); },
 
   // 動かせる（表示中で、ロックされていない）下絵の上か
   underlayHit(pt) {

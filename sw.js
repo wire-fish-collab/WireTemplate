@@ -61,6 +61,7 @@ const PRECACHE = [
   'js/trace/pipeline.js',
   'js/trace/runner.js',
   'js/trace/threshold.js',
+  'js/trace/warp.js',
   'js/trace/worker.js',
   'js/ui/chrome.js',
   'js/ui/files.js',
@@ -69,6 +70,8 @@ const PRECACHE = [
   'js/ui/importdialog.js',
   'js/ui/panel.js',
   'js/ui/photodialog.js',
+  'js/ui/popmenu.js',
+  'js/ui/selmenu.js',
   'js/ui/toast.js',
   'js/util.js',
 ];

@@ -88,8 +88,12 @@ function curPlan() {
 
 const reasonText = (pl) => (pl.reason === 'straight' ? t('fillet.straight') : t('fillet.degenerate'));
 
-// アクションバーの案内文
+// 角を固定（またはドラッグ中）しているか。アクションバーの「適用」「取り消し」の表示条件
+export function filletPicked() { return !!(pinned || (drag && drag.c)); }
+
+// アクションバーの案内文（ボタンの出し入れも変わるので、変更を通知する）
 function refreshInfo() {
+  editor.emit('fillet');
   const el = $('filletInfo');
   if (!el) return;
   const pl = curPlan();

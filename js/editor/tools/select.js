@@ -6,7 +6,7 @@
 // 注記・タイトルブロック・一覧表は、ドラッグでその位置だけを動かす（パスは動かない）。
 // ドラッグ中は「開始時の複製(orig)」に毎回行列を掛け直すので、誤差が累積しない。
 
-import { doc } from '../../model/doc.js';
+import { doc, underlayCornerScale } from '../../model/doc.js';
 import { editor } from '../editor.js';
 import { hitPx, HIT_TOUCH_POINT, HIT_TOUCH_LINE } from '../../util.js';
 import { transformPath, translatePath, flattenPath, pathBBox } from '../../model/path.js';
@@ -25,6 +25,26 @@ const HANDLES = [
   { id: 'sw', fx: -1, fy: 1, cur: 'nesw-resize' }, { id: 'w', fx: -1, fy: 0, cur: 'ew-resize' },
 ];
 const ROT_OFFSET_PX = 26;
+const UNDER_COLOR = '#e07a1f';
+const UNDER_CORNERS = [['nw', 'nwse-resize'], ['ne', 'nesw-resize'], ['sw', 'nesw-resize'], ['se', 'nwse-resize']];
+
+// ロック解除中の下絵の四隅（拡大縮小ハンドル）。[{id, pt, cur}]。動かせる下絵がなければ空
+function underlayHandles() {
+  const u = doc.underlay;
+  if (!u || !u.visible || u.locked) return [];
+  return UNDER_CORNERS.map(([id, cur]) => ({
+    id, cur, pt: [id.includes('e') ? u.x + u.w : u.x, id.includes('s') ? u.y + u.h : u.y],
+  }));
+}
+function hitUnderHandle(ev) {
+  const R = hitPx(ev, 10, HIT_TOUCH_POINT) * editor.view.px(1);
+  let best = null, bd = Infinity;
+  for (const h of underlayHandles()) {
+    const d = dist(ev.pt, h.pt);
+    if (d <= R && d < bd) { bd = d; best = h; }
+  }
+  return best;
+}
 
 let drag = null;
 let marqueeRect = null;
@@ -109,6 +129,13 @@ export const selectTool = {
       }
       return;
     }
+    // 1.5) 下絵（ロック解除中）の四隅: 縦横比を保って拡大縮小。1 回の操作 = Undo 1 ステップ
+    const uh = hitUnderHandle(ev);
+    if (uh) {
+      const u = doc.underlay;
+      drag = { kind: 'underscale', corner: uh.id, o: { x: u.x, y: u.y, w: u.w, h: u.h }, moved: true };
+      return;
+    }
     // 2) 要素
     const hit = editor.hitTest(ev.pt, hitPx(ev, 9, HIT_TOUCH_LINE));
     if (hit) {
@@ -182,6 +209,11 @@ export const selectTool = {
         applyMatrix(d.orig, rotate(a, d.c[0], d.c[1]), false);
         break;
       }
+      case 'underscale': {
+        const r = underlayCornerScale(d.o, d.corner, ev.pt);
+        Object.assign(doc.underlay, r);
+        break;
+      }
       case 'underlay':
         doc.underlay.x = d.o[0] + ev.pt[0] - d.start[0]; doc.underlay.y = d.o[1] + ev.pt[1] - d.start[1];
         break;
@@ -237,6 +269,8 @@ export const selectTool = {
     const svg = editor.svg;
     const hh = hitHandle(ev);
     if (hh) { svg.style.cursor = hh.h.cur; return; }
+    const uh = hitUnderHandle(ev);
+    if (uh) { svg.style.cursor = uh.cur; return; }
     svg.style.cursor = editor.hitTest(ev.pt) || editor.underlayHit(ev.pt) ? 'move' : '';
   },
 
@@ -255,7 +289,10 @@ export const selectTool = {
     if (marqueeRect) out.push(ovRect(marqueeRect, { fill: BLUE, fillOpacity: 0.08, dash: '3 2' }));
     // ロック解除中の下絵は枠を出す（ドラッグで動かせる）
     const u = doc.underlay;
-    if (u && u.visible && !u.locked) out.push(ovRect({ minX: u.x, minY: u.y, maxX: u.x + u.w, maxY: u.y + u.h }, { color: '#e07a1f', dash: '6 4' }));
+    if (u && u.visible && !u.locked) {
+      out.push(ovRect({ minX: u.x, minY: u.y, maxX: u.x + u.w, maxY: u.y + u.h }, { color: UNDER_COLOR, dash: '6 4' }));
+      for (const h of underlayHandles()) out.push(ovSquare(h.pt, k, 11, { fill: '#fff', stroke: UNDER_COLOR }));
+    }
     // 注記・タイトル・一覧表の枠（ドラッグできることが分かるよう、選択中パスの注記だけ薄く）
     for (const p of editor.selPaths()) {
       if (p.anchors.length >= 2) out.push(ovRect(annotLayout(p, doc).rect, { dash: '2 2', color: '#7aa2e8' }));

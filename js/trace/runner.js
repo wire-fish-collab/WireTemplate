@@ -31,7 +31,7 @@ export function createRunner({ onBusy = () => {} } = {}) {
         if (!current || m.id !== current.id) return;
         const c = current; current = null;
         if (m.error) { console.warn('trace worker error:', m.error); c.resolve(null); }
-        else c.resolve({ W: m.W, H: m.H, bin: new Uint8Array(m.bin), paths: m.paths });
+        else c.resolve({ W: m.W, H: m.H, bin: new Uint8Array(m.bin), paths: m.paths, info: m.info });
         next();
       };
       worker.onerror = (e) => {

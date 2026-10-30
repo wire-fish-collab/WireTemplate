@@ -4,8 +4,10 @@
 // 入力中は 'input' イベントで即時に画面へ反映（doc.notify('change')）し、'change'（確定）で commit する。
 // refresh 中でも、いま打鍵中の欄は上書きしない（カーソルが飛ぶのを防ぐ）。
 
-import { doc, PAPER_IDS } from '../model/doc.js';
+import { doc, PAPER_IDS, paperDims, fitUnderlay } from '../model/doc.js';
 import { editor } from '../editor/editor.js';
+import * as ops from '../editor/ops.js';
+import { openPopMenu } from './popmenu.js';
 import { gaugeText, wireLength, summaryData } from '../annot/labels.js';
 import { savePrefs } from '../io/project.js';
 import { t, applyI18n } from '../i18n.js';
@@ -81,6 +83,35 @@ export function initPanel() {
     u.w = n; u.h *= k; u.x = cx - u.w / 2; u.y = cy - u.h / 2;
   });
   $('btnUnderRemove').addEventListener('click', () => { doc.state.underlay = null; doc.commit(); });
+  // 用紙に合わせる: 縦横比が用紙と近ければ用紙全面（原寸）、違えば比を保って収まる最大に中央置き。Undo 1 ステップ
+  $('btnUnderFit').addEventListener('click', () => {
+    const u = doc.underlay;
+    if (!u) return;
+    Object.assign(u, fitUnderlay(u, paperDims(doc.page)));
+    doc.commit();
+  });
+  // 線を細く表示（編集画面だけの端末設定。プロジェクトには保存しない）
+  $('inUnderThin').addEventListener('change', (e) => editor.setThinPref(e.target.checked));
+
+  // ── 配置: 「横に揃える」「縦に揃える」のポップアップ。必要な選択数に足りない項目は灰色にして理由を添える ──
+  const alignItems = (defs) => {
+    const n = editor.sel.size;
+    return defs.map(([label, need, fn]) => ({
+      label, action: fn, disabled: n < need, reason: n < need ? (need === 2 ? t('place.need2') : t('place.need3')) : '',
+    }));
+  };
+  $('btnAlignH').addEventListener('click', (e) => openPopMenu(e.currentTarget, alignItems([
+    [t('act.alignL'), 2, () => ops.align('left')],
+    [t('act.alignHC'), 2, () => ops.align('hcenter')],
+    [t('act.alignR'), 2, () => ops.align('right')],
+    [t('act.distH'), 3, () => ops.distribute('x')],
+  ])));
+  $('btnAlignV').addEventListener('click', (e) => openPopMenu(e.currentTarget, alignItems([
+    [t('act.alignT'), 2, () => ops.align('top')],
+    [t('act.alignVC'), 2, () => ops.align('vcenter')],
+    [t('act.alignB'), 2, () => ops.align('bottom')],
+    [t('act.distV'), 3, () => ops.distribute('y')],
+  ])));
 
   // ── タイトルブロック ──
   bindInput('inTitle', (v) => { doc.title.title = v; });
@@ -145,6 +176,7 @@ export function refresh() {
     setVal($('inUnderOpacity'), Math.round(un.opacity * 100));
     setVal($('inUnderVisible'), un.visible); setVal($('inUnderUnlock'), !un.locked);
     setVal($('inUnderW'), Math.round(un.w * 10) / 10);
+    setVal($('inUnderThin'), editor.thinPref);
   }
   const pg = doc.page, st = doc.settings;
   setVal($('inPaper'), pg.size); setVal($('inOrient'), pg.orient); setVal($('inMargin'), pg.margin);

@@ -18,6 +18,7 @@ export const FONT = "'Hiragino Sans','Yu Gothic','Noto Sans JP','Noto Sans CJK J
 
 export const PRINT_GRAY = '#6b6b6b';
 const INK = '#111';
+export const THIN_PX = 1.5;    // 細い表示のときの線の太さ（画面 px）
 
 function textEl(x, y, size, text, { weight = 400, fill = INK, anchor = 'start' } = {}) {
   const a = anchor === 'start' ? '' : ` text-anchor="${anchor}"`;
@@ -34,7 +35,9 @@ function textObjLayout(tx) {
 export { textObjLayout };
 
 // 要素ごとの SVG 断片に分けて返す: { paths, texts, annots, title, summary }（それぞれ文字列の配列）
-// opts: { gray: 印刷用にパスをグレーにする, ids: パスに id / data-wt-label / data-wt-stroke を付ける（SVG書き出し用） }
+// opts: { gray: 印刷用にパスをグレーにする, ids: パスに id / data-wt-label / data-wt-stroke を付ける（SVG書き出し用）,
+//         thin: 編集画面だけ。パスを実寸の太さではなく画面上 1.5px の細い半透明の線で描く（下絵をなぞるとき線で隠れないように）。
+//               印刷・SVG書き出しでは使わない }
 export function renderParts(doc, opts = {}) {
   const P = { paths: [], texts: [], annots: [], title: [], summary: [] };
   // 1) パス（実際の線幅で描く）
@@ -43,7 +46,10 @@ export function renderParts(doc, opts = {}) {
     const col = opts.gray ? PRINT_GRAY : p.color;
     const idAttr = opts.ids
       ? ` id="wt_p_${esc(p.label || p.id)}" data-wt-label="${esc(p.label || '')}" data-wt-stroke="${fmt(p.strokeMm, 3)}"` : '';
-    P.paths.push(`<path${idAttr} d="${pathToD(p)}" fill="none" stroke="${col}" stroke-width="${fmt(p.strokeMm, 3)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    const sw = opts.thin
+      ? ` stroke-width="${THIN_PX}" stroke-opacity=".85" vector-effect="non-scaling-stroke"`
+      : ` stroke-width="${fmt(p.strokeMm, 3)}"`;
+    P.paths.push(`<path${idAttr} d="${pathToD(p)}" fill="none" stroke="${col}"${sw} stroke-linecap="round" stroke-linejoin="round"/>`);
   }
   // 2) 自由テキスト
   for (const tx of doc.texts) {
