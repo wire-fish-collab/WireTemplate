@@ -249,6 +249,7 @@ export const editor = {
       case 'p': this.setTool('pen'); break;
       case '+': this.setTool('addanchor'); break;   // Illustrator と同じ + / -
       case '-': this.setTool('delanchor'); break;
+      case 'e': this.setTool('ends'); break;
       case 'r': this.setTool('fillet'); break;
       case 't': this.setTool('text'); break;
       case 'f': this.fitPaper(); break;

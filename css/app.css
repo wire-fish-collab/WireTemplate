@@ -120,7 +120,7 @@ input, select, textarea { font: inherit; color: inherit; }
 #canvas.panning { cursor: grabbing; }
 #canvas.tool-pen { cursor: crosshair; }
 #canvas.tool-text { cursor: text; }
-#canvas.tool-addanchor, #canvas.tool-delanchor, #canvas.tool-fillet { cursor: crosshair; }
+#canvas.tool-addanchor, #canvas.tool-delanchor, #canvas.tool-ends, #canvas.tool-fillet { cursor: crosshair; }
 #zoomBtns { position: absolute; right: 12px; bottom: calc(12px + var(--sab)); display: flex; flex-direction: column; gap: 6px; z-index: 2; }
 #zoomBtns button {
   width: 40px; height: 40px; background: rgba(255,255,255,.95); border: 1px solid var(--line2);

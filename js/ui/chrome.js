@@ -12,6 +12,7 @@ import * as ops from '../editor/ops.js';
 import { penFinish, penTool } from '../editor/tools/pen.js';
 import { deleteAnchors, toggleClosedSel, convertAnchors, toggleBreak } from '../editor/tools/direct.js';
 import { filletApply, filletCancel, initFilletUi, filletPicked } from '../editor/tools/fillet.js';
+import { extendSelected, joinSelected, endsSel } from '../editor/tools/ends.js';
 import { ICONS } from './icons.js';
 import { initSelMenu } from './selmenu.js';
 import { t, getLang, setLang, onLangChange, applyI18n } from '../i18n.js';
@@ -39,6 +40,9 @@ const CMDS = {
   deleteAnchor: () => deleteAnchors(),
   filletApply: () => filletApply(),
   filletCancel: () => filletCancel(),
+  extend1: () => extendSelected(1),
+  extend2: () => extendSelected(2),
+  joinEnds: () => joinSelected(),
 };
 
 // アクションバーのボタンの表示条件（data-cmd 別）。無いものは常に表示
@@ -52,6 +56,9 @@ const SHOW = {
   deleteAnchor: () => editor.anchorSel.length > 0,
   filletApply: () => filletPicked(),
   filletCancel: () => filletPicked(),
+  extend1: () => editor.toolId === 'ends' && endsSel().length === 1,
+  extend2: () => editor.toolId === 'ends' && endsSel().length === 1,
+  joinEnds: () => editor.toolId === 'ends' && endsSel().length === 2,
 };
 
 export function initChrome() {

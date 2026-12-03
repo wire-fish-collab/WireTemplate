@@ -78,6 +78,12 @@
     <div class="agroup" data-tools="delanchor">
       <span class="ahint" data-i18n="hint.delanchor"></span>
     </div>
+    <div class="agroup" data-tools="ends">
+      <button class="abtn primary" data-cmd="extend1" data-icon="extend" data-i18n-title="tip.extend" hidden><span data-i18n="act.extend1"></span></button>
+      <button class="abtn primary" data-cmd="extend2" data-icon="extend" data-i18n-title="tip.extend" hidden><span data-i18n="act.extend2"></span></button>
+      <button class="abtn primary" data-cmd="joinEnds" data-icon="join" data-i18n-title="tip.joinEnds" hidden><span data-i18n="act.joinEnds"></span></button>
+      <span class="ahint" data-i18n="hint.ends"></span>
+    </div>
     <div class="agroup" data-tools="fillet">
       <label class="afield"><span data-i18n="fillet.radius"></span>
         <input id="inFilletR" type="number" min="0.1" max="1000" step="0.5" inputmode="decimal" autocomplete="off"> mm</label>
@@ -98,6 +104,7 @@
       <button class="tool" data-tool="pen" data-icon="pen" data-i18n-title="tip.tool.pen"><span class="tl" data-i18n="tool.pen"></span></button>
       <button class="tool" data-tool="addanchor" data-icon="addanchor" data-i18n-title="tip.tool.addanchor"><span class="tl" data-i18n="tool.addanchor"></span></button>
       <button class="tool" data-tool="delanchor" data-icon="delanchor" data-i18n-title="tip.tool.delanchor"><span class="tl" data-i18n="tool.delanchor"></span></button>
+      <button class="tool" data-tool="ends" data-icon="ends" data-i18n-title="tip.tool.ends"><span class="tl" data-i18n="tool.ends"></span></button>
       <button class="tool" data-tool="fillet" data-icon="fillet" data-i18n-title="tip.tool.fillet"><span class="tl" data-i18n="tool.fillet"></span></button>
       <button class="tool" data-tool="text" data-icon="text" data-i18n-title="tip.tool.text"><span class="tl" data-i18n="tool.text"></span></button>
     </nav>
@@ -133,6 +140,7 @@
             <label class="row"><span data-i18n="sel.stroke"></span><span class="inl"><input id="inStroke" type="number" step="0.05" min="0.05" max="20" inputmode="decimal"> mm</span></label>
             <label class="row"><span data-i18n="sel.color"></span><input id="inColor" type="color"></label>
             <p id="outLen" class="readout"></p>
+            <p id="outWrap" class="hint" data-i18n-title="sel.wrapTip" hidden></p>
             <p id="outAnchors" class="hint"></p>
           </div>
           <div id="selText" hidden>
@@ -248,6 +256,7 @@
         <li data-i18n="help.tool.pen"></li>
         <li data-i18n="help.tool.addanchor"></li>
         <li data-i18n="help.tool.delanchor"></li>
+        <li data-i18n="help.tool.ends"></li>
         <li data-i18n="help.tool.fillet"></li>
         <li data-i18n="help.tool.text"></li>
         <li data-i18n="help.tool.pan"></li>

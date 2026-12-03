@@ -9,6 +9,7 @@ import { editor } from '../editor/editor.js';
 import * as ops from '../editor/ops.js';
 import { openPopMenu } from './popmenu.js';
 import { gaugeText, wireLength, summaryData } from '../annot/labels.js';
+import { wrapTurnLength } from '../geom/gauge.js';
 import { savePrefs } from '../io/project.js';
 import { t, applyI18n } from '../i18n.js';
 import { esc, fmt, clamp } from '../util.js';
@@ -162,6 +163,11 @@ export function refresh() {
     $('outLen').textContent = ps.length === 1
       ? t('sel.len1', { v: total, g: gaugeText(ps[0].strokeMm, doc.settings) })
       : t('sel.lenN', { n: ps.length, v: total });
+    $('outWrap').hidden = ps.length !== 1;
+    if (ps.length === 1) {
+      const d = ps[0].strokeMm;
+      $('outWrap').textContent = t('sel.wrap', { a: wrapTurnLength(d).toFixed(1), b: (2 * wrapTurnLength(d)).toFixed(1) });
+    }
     $('outAnchors').textContent = ps.length === 1
       ? t('sel.anchors', { n: ps[0].anchors.length, c: t(ps[0].closed ? 'sel.closed' : 'sel.open') }) : '';
   }

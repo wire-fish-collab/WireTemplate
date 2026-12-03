@@ -15,6 +15,7 @@ import { directTool } from './editor/tools/direct.js';
 import { penTool } from './editor/tools/pen.js';
 import { textTool } from './editor/tools/text.js';
 import { addAnchorTool, delAnchorTool } from './editor/tools/anchors.js';
+import { endsTool } from './editor/tools/ends.js';
 import { filletTool } from './editor/tools/fillet.js';
 import { initChrome } from './ui/chrome.js';
 import { initPanel } from './ui/panel.js';
@@ -37,7 +38,7 @@ function boot() {
   editor.init(document.getElementById('canvas'));
   editor.registerTools({
     select: selectTool, direct: directTool, pen: penTool, text: textTool,
-    addanchor: addAnchorTool, delanchor: delAnchorTool, fillet: filletTool,
+    addanchor: addAnchorTool, delanchor: delAnchorTool, ends: endsTool, fillet: filletTool,
   });
   initOps();
   initChrome();

@@ -49,6 +49,7 @@ node test/run.mjs
 | ペン | P | クリック＝角の点、押したままドラッグ＝なめらかな点（対称ハンドル）。最初の点をクリックで閉じる。Enter / Esc / ダブルクリック / 「描き終える」で開いたパスを確定。開いたパスの端点をクリックすると続きを描ける。Backspace で直前の点を取り消し、Shift で 45° 拘束 |
 | アンカー追加 | + | 有効な間、**全パスのアンカーを小さな四角で表示**（白塗り・パスの色の枠。タッチは少し大きく。ポインターを合わせた線のアンカーは青で強調）。線に近づけると最寄りの点に「+」（選択していないパスでも可）。**クリック/タップでその点にアンカーを挿入**（ド・カステリョ分割で形は変わらない）。挿入した点は青で目立つ。押したままドラッグで、挿入した点をそのまま動かせる（挿入から離すまでが Undo 1回）。挿入した点は選択状態になるので、点編集（A）に切り替えてすぐ直せる。アンカー削除（-）も同じ表示 |
 | アンカー削除 | - | ポインターを合わせた点が赤く強調され、クリック/タップで削除。開いたパスは2点、閉じたパスは3点より減らせない（トーストで知らせて何もしない）。隣のアンカーの外側のハンドルは残る |
+| 端 | E | 開いたパスの両端を円で表示し、タップで選択（最大2つ。3つ目は古い方が外れる。空きタップ / Esc で解除）。**1つ選ぶ**と「1回/2回 巻き分のばす」: 端の接線方向にまっすぐ、巻き付け長 `wrapTurnLength`（= √((π·(芯径+d))²+d²)、芯径=d）× 回数だけ延長し、のばした端は選択のまま。**2つ選ぶ**と「つなぐ」: 同じパスの両端なら閉じる、別パスなら1本に結合（端が 0.3 mm 以内なら1点に統合、離れていれば直線）。太さが違うときは先に選んだ方に合わせてトースト。Undo は1回分 |
 | 角の丸め | R | 角（両側にセグメントがある点）に合わせると、内側に接する円・丸めた円弧・接点2つをプレビュー。半径は上のバーの入力欄（mm、最後の値を記憶、既定 5）。**角をクリック/タップすると「固定された角」**になり、入力欄の半径でプレビューが残る（別の角をタップで固定し直し、何もない所をタップで解除）。固定された角には**ハンドル**（接点2つ・円の中心・角）が付き、どれをドラッグしても半径が変わる（入力欄も更新。曲げられる最大値で頭打ち。接点をつかんでも固定は外れない）。**離しただけでは適用されません**。適用は「適用」ボタン / Enter / 固定した角の**ダブルクリック（ダブルタップ）**のみ。Esc /「取り消し」＝中止。Undo は1回分。なめらかな点・端点・ほぼ一直線（>179°）の角は丸められない（トースト） |
 | 文字 | T | クリックで自由テキストを置き、右パネルで内容・大きさ(mm)・色を編集 |
 
@@ -167,7 +168,7 @@ js/util.js                  エスケープ・localStorage ラッパー・テキ
 js/demo.js                  サンプル型紙（魚）
 js/geom/   bezier.js（点・分割・弧長・tight bbox・最近点）  affine.js（行列・transform 解析）
            gauge.js（番手 / AWG）  pack.js（棚詰め・整列・等間隔）  fit.js（点列 → ベジェ当てはめ, Schneider 法）
-           fillet.js（角の丸め: 内接円・接点・円弧のベジェ化）
+           fillet.js（角の丸め: 内接円・接点・円弧のベジェ化）  ends.js（端の接線・のばす・つなぐ）
 js/trace/  threshold.js（二値化）  contour.js（輪郭ループ）  centerline.js（細線化・骨格）
            pipeline.js（写真 → パス）  worker.js / runner.js（Web Worker 実行・同期フォールバック）
 js/model/  path.js（アンカー構造・長さ・bbox・分割・変換）  doc.js（状態・用紙・Undo/Redo）
@@ -175,7 +176,7 @@ js/annot/  labels.js（記号・長さ・太さ・引出線）  titleblock.js  s
 js/render/ render.js        内容の SVG 文字列（画面・印刷・書出で共通）
 js/io/     pathd.js（path d・図形の解析）  svgimport.js（文字・往復の復元）  svgexport.js（グループ・メタデータ）  project.js  savefile.js（保存先の選択）
 js/editor/ view.js（パン/ズーム/ポインター）  editor.js（選択・描画・当たり判定）  ops.js  overlay.js
-           tools/select.js direct.js pen.js text.js anchors.js（アンカー追加/削除）fillet.js（角の丸め）
+           tools/select.js direct.js pen.js text.js anchors.js（アンカー追加/削除）ends.js（端: のばす/つなぐ）fillet.js（角の丸め）
 js/print/  print.js         印刷ページ（1枚 / 分割・トンボ・100mmバー）・テストページ・プレビュー・印刷補正・この端末の印刷余白と下端の予備の入力
            safe.js          端末ごとの安全余白 getSafe・実効余白・補正倍率・ページ計画（DOM 非依存）
 js/ui/     chrome.js panel.js importdialog.js photodialog.js files.js help.js icons.js toast.js
@@ -218,7 +219,7 @@ python3 serve.py        # → http://localhost:8933/   (other port: python3 serv
 
 An ES-module-capable static server is required (opening `index.html` via `file://` will not work).
 
-Keys: `V` select, `A` points, `P` pen, `+` add anchor, `-` delete anchor, `R` round corners, `T` text.
+Keys: `V` select, `A` points, `P` pen, `+` add anchor, `-` delete anchor, `E` ends (extend / join), `R` round corners, `T` text.
 
 Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the print preview of the sample), `/?demo=photo` (photo dialog with a generated test image; add `&mode=centerline`),
 `/test/test.html` (in-browser tests). `node test/run.mjs` runs the same tests in node.
@@ -230,6 +231,7 @@ Test / demo URLs: `/?demo` (sample fish template), `/?demo=print` (open the prin
 - **Pen (P)**: click = corner, drag = smooth anchor, click the first anchor to close, Enter / Esc / double-click / "Finish path" to end an open path, click the end of an open path to continue it.
 - **Add anchor (+)**: hover any path (selected or not) to see a "+" on the nearest point; click / tap inserts an anchor there by exact de Casteljau splitting (shape unchanged). Press-and-drag moves the new anchor immediately (insert + drag is one undo step). The new anchor is selected, so switch to Points (A) to keep editing.
 - **Delete anchor (-)**: the anchor under the pointer is highlighted; click / tap removes it. Open paths keep at least 2 anchors and closed paths at least 3 (a toast explains and nothing happens). The neighbours' outer handles are kept.
+- **Ends (E)**: shows both ends of every open path as circles; tap to select (max 2, a third replaces the older one; tap empty space / Esc clears). One end: "Extend 1/2 wraps" extends it straight along its tangent by n × `wrapTurnLength(d)` = sqrt((π·(core+d))² + d²) (core = d), keeping the new end selected. Two ends: "Join" closes a loop (same path) or merges two paths (ends within 0.3 mm become one point, else a straight segment; the first-selected path's thickness wins, with a toast). One undo step each. The selection panel also shows the wrap length for 1 and 2 turns. Geometry lives in `js/geom/ends.js`.
 - **Round corners (R)**: hover a corner (an anchor with a segment on both sides) to preview the inscribed circle, the resulting arc and the two tangent points. The radius (mm; remembered, default 5) is in the bar above the canvas. Mouse: click applies; press and drag away from the corner changes the radius (the circle's center follows the pointer, clamped to the maximum), release applies. Touch: tap a corner, enter the radius, press "Apply" (tapping the same corner again also applies). Enter applies, Esc / "Cancel" aborts; one undo step. Straight-straight corners use the closed form (tangent distance = r / tan(α/2)); curved neighbours use offset polylines + Newton refinement; the arc is split into ≤ 90° cubic Beziers (k = 4/3·tan(θ/4)). Too-large radii are clamped to the corner's maximum and the clamped value is shown. Smooth anchors, end points and nearly straight corners (> 179°) are refused.
 - **Text (T)**: click to place free text; edit it in the side panel.
 - **SVG text import**: `<text>` (with nested `<tspan>`s) is imported as free text — position from `x/y` and the accumulated transform (translate + uniform scale; rotation/skew ignored), size from `font-size` (attribute, style or `<style>` class such as Illustrator's `.st1{font-size:12px;}`), converted to mm like the paths. A tspan with another `y` (or non-zero `dy`, or Inkscape's `sodipodi:role="line"`) starts a new line; consecutive lines with the same `x` are merged into one multi-line text. `text-anchor` middle/end is turned into a left-aligned position using an estimated text width. The import dialog shows the count and has an "Import text too" checkbox (on by default).

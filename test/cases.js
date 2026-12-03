@@ -8,7 +8,7 @@ import { cubicLength, flattenCubic, polylineLength, splitCubic, cubicBBox, cubic
 import { arcToCubics, parsePathD } from '../js/io/pathd.js';
 import { importSvg, layoutImported, boundsOf, parseSvgText, finalizeImport, applyWireTemplateImport } from '../js/io/svgimport.js';
 import { saveFile, isTouchDevice } from '../js/io/savefile.js';
-import { nearestGauge, awgDiameter } from '../js/geom/gauge.js';
+import { nearestGauge, awgDiameter, wrapTurnLength } from '../js/geom/gauge.js';
 import { shelfPack, alignDeltas, distributeDeltas } from '../js/geom/pack.js';
 import { pathLength, pathBBox, insertAnchor, makePath, circlePath, toggleSmooth, isSmooth, reversePath } from '../js/model/path.js';
 import { indexToLabel, nextLabel, annotParts } from '../js/annot/labels.js';
@@ -25,6 +25,7 @@ import { pathsFromBinary, traceImage } from '../js/trace/pipeline.js';
 import { normalizeUnderlay, normalizeState, underlayCornerScale, fitUnderlay } from '../js/model/doc.js';
 import { cubicPoint as cpt } from '../js/geom/bezier.js';
 import { planFillet, applyFillet, cornerSegs, isStraightSeg, arcToBeziers, radiusFromTangentPoint, radiusFromTangentDist, cornerGeometry } from '../js/geom/fillet.js';
+import { extendEnd, joinEnds, endTangent } from '../js/geom/ends.js';
 import { polylinePath, nearestOnPath } from '../js/model/path.js';
 import {
   safeArea, pageMargins, contentBox, designArea, correctionFactor, clampMeasured, planSinglePage,
@@ -989,6 +990,74 @@ export async function runAll(report, loadFixture) {
     check('比が違う → 比を保って収め、中央に置く', close(land.w, 210, 1e-9) && close(land.h, 157.5, 1e-9) && close(land.x, 0, 1e-9) && close(land.y, (297 - 157.5) / 2, 1e-9));
     const tall = fitUnderlay({ w: 100, h: 400 }, A4);
     check('縦長は高さに合わせる', close(tall.h, 297, 1e-9) && close(tall.w, 74.25, 1e-9) && close(tall.x, (210 - 74.25) / 2, 1e-9));
+  });
+
+
+  await safe('端: 巻き付け長・のばす・つなぐ', () => {
+    check('wrapTurnLength(1.2) ≈ 7.634', close(wrapTurnLength(1.2), Math.sqrt((Math.PI * 2.4) ** 2 + 1.44), 1e-9) && close(wrapTurnLength(1.2), 7.634, 0.001));
+    check('wrapTurnLength: 芯径を指定できる', close(wrapTurnLength(1, 3), Math.sqrt((Math.PI * 4) ** 2 + 1), 1e-9));
+    const mk = (id, pts) => polylinePath(pts, false, { id });
+    for (const which of ['start', 'end']) {
+      const p = mk('a', [[0, 0], [10, 0], [20, 0]]);
+      const len0 = pathLength(p);
+      const ok = extendEnd(p, which, 7.634);
+      check(`extendEnd(${which}): 長さがちょうど L 増える`, ok && close(pathLength(p), len0 + 7.634, 1e-6) && p.anchors.length === 4);
+      const ys = p.anchors.map((a) => a.p[1]);
+      check(`extendEnd(${which}): 直線のまま`, ys.every((y) => Math.abs(y) < 1e-9));
+      const xs = p.anchors.map((a) => a.p[0]);
+      check(`extendEnd(${which}): 外向きにのびる`, which === 'end' ? close(xs[3], 27.634, 1e-6) : close(xs[0], -7.634, 1e-6));
+    }
+    // 端のハンドルの向きを使う（ハンドルが斜め上向き → 接線もその向き）
+    const h = makePath({ id: 'h', anchors: [{ p: [0, 0], in: null, out: [3, 0] }, { p: [10, 0], in: [10, -4], out: null }] });
+    const tg = endTangent(h, 'end');
+    check('endTangent: in ハンドルから端へ向かう向き', close(tg[0], 0, 1e-9) && close(tg[1], 1, 1e-9));
+    // ハンドル長 0 → 隣の点の向き
+    const z = makePath({ id: 'z', anchors: [{ p: [0, 0], in: null, out: null }, { p: [0, 5], in: [0, 5], out: null }] });
+    const tz = endTangent(z, 'end'), tzs = endTangent(z, 'start');
+    check('endTangent: ハンドル長0は隣のアンカーの向き', close(tz[0], 0, 1e-9) && close(tz[1], 1, 1e-9) && close(tzs[1], -1, 1e-9));
+    const z2 = mk('z2', [[0, 0], [5, 5]]);
+    const zl = pathLength(z2);
+    extendEnd(z2, 'end', 4);
+    check('extendEnd: ハンドルなしでも隣の方向へ直線にのびる', close(pathLength(z2), zl + 4, 1e-6) && close(z2.anchors[2].p[0], 5 + 4 / Math.SQRT2, 1e-6));
+    check('extendEnd: 点が1つのパスはのばせない', extendEnd(mk('s', [[0, 0]]), 'end', 5) === false);
+    // 端が曲線のとき: 古い端の out は消え、手前の曲線の形は変わらない
+    const cv = makePath({ id: 'c', anchors: [{ p: [0, 0], in: null, out: [0, 5] }, { p: [10, 10], in: [5, 10], out: [15, 10] }] });
+    const before = pathLength(makePath({ anchors: [cv.anchors[0], { p: [10, 10], in: [5, 10], out: null }] }));
+    extendEnd(cv, 'end', 6);
+    check('extendEnd: 曲線の端 → 端の out は消えて直線で続く', cv.anchors[1].out === null && close(cv.anchors[2].p[0], 16, 1e-9) && close(pathLength(cv), before + 6, 1e-6));
+
+    // つなぐ
+    const A = mk('A', [[0, 0], [10, 0]]); A.label = 'A'; A.strokeMm = 1.5;
+    const B = mk('B', [[20, 0], [30, 0], [30, 10]]);
+    const la = pathLength(A), lb = pathLength(B);
+    const r1 = joinEnds(A, 'end', B, 'start');
+    check('joinEnds: 点の数 = a+b, 長さ = 和 + 隙間', r1.ok && !r1.merged && A.anchors.length === 5 && close(pathLength(A), la + lb + 10, 1e-6));
+    check('joinEnds: A の id・太さを保つ', A.id === 'A' && A.strokeMm === 1.5);
+    // 向きがばらばら（A の start と B の end）
+    const A2 = mk('A2', [[0, 0], [10, 0]]);
+    const B2 = mk('B2', [[30, 10], [30, 0], [20, 0]]);
+    const r2 = joinEnds(A2, 'start', B2, 'end');
+    check('joinEnds: 向きを合わせてつなぐ', r2.ok && A2.anchors.length === 5 && close(pathLength(A2), 10 + 20 + 10 + 10, 1e-6)
+      && A2.anchors[0].p[0] === 10 && A2.anchors[1].p[0] === 0 && A2.anchors[2].p[0] === 20);
+    check('joinEnds: B は変更されない', B2.anchors.length === 3 && B2.anchors[0].p[1] === 10);
+    // 端が一致 → 1点に統合
+    const C = mk('C', [[0, 0], [10, 0]]);
+    const D = mk('D', [[10.1, 0], [20, 0], [20, 5]]);
+    const r3 = joinEnds(C, 'end', D, 'start');
+    check('joinEnds: 近い端は統合（点の数 = a+b-1）', r3.ok && r3.merged && C.anchors.length === 4 && close(C.anchors[1].p[0], 10.05, 1e-9));
+    // 統合時は A の in と B の out を残す
+    const E1 = makePath({ id: 'E1', anchors: [{ p: [0, 0], in: null, out: null }, { p: [10, 0], in: [8, 3], out: [12, 3] }] });
+    const F1 = makePath({ id: 'F1', anchors: [{ p: [10, 0], in: [8, -3], out: [12, -3] }, { p: [20, 0], in: null, out: null }] });
+    joinEnds(E1, 'end', F1, 'start');
+    check('joinEnds: 統合で A の in と B の out を残す', close(E1.anchors[1].in[1], 3, 1e-9) && close(E1.anchors[1].out[1], -3, 1e-9) && E1.anchors.length === 3);
+    // 同じパスの両端 → 閉じる
+    const G = mk('G', [[0, 0], [10, 0], [10, 10], [0, 10]]);
+    const r4 = joinEnds(G, 'start', G, 'end');
+    check('joinEnds: 同じパスの両端は閉じる（点の数は同じ）', r4.ok && G.closed && G.anchors.length === 4 && close(pathLength(G), 40, 1e-9));
+    const H = mk('H', [[0, 0], [10, 0], [10, 10], [0.1, 0]]);
+    const r5 = joinEnds(H, 'end', H, 'start');
+    check('joinEnds: 端が一致する輪は統合して閉じる', r5.ok && r5.merged && H.closed && H.anchors.length === 3);
+    check('joinEnds: 2点のパスは閉じられない', joinEnds(mk('I', [[0, 0], [5, 0]]), 'start', mk('I', [[0, 0], [5, 0]]), 'end').ok === false);
   });
 
 }

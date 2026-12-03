@@ -34,3 +34,10 @@ export function gaugeKey(diaMm, system) {
   const g = nearestGauge(diaMm, system);
   return g ? `${system}${g.n}` : `mm${(+diaMm).toFixed(2)}`;
 }
+
+// 針金（直径 d）を、直径 core の芯に1回巻き付けるのに要る長さ mm。
+// 中心線は半径 (core + d) / 2 の円で、1周ごとに d だけ進む（ピッチ = d）ので、
+// 1周分 = sqrt((π·(core + d))² + d²)。core を省くと「同じ太さの針金に巻く」場合
+export function wrapTurnLength(d, core = d) {
+  return Math.hypot(Math.PI * (core + d), d);
+}
